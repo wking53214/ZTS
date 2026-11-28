@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The example client reads TOO_LARGE instead of failing on a broken pipe (P21, 2026-11-28)
+
+- Fix (CARRY roadmap 1.9; recorded as known in P18). `examples/release_service/client.py` raised
+  BrokenPipeError for an oversized request. The service is correct: it stops reading at the size limit,
+  answers TOO_LARGE and hangs up, so the client's send can fail while the answer is already waiting.
+- The client now treats a broken pipe or reset during the send as a possible hang-up, reads the answer, and
+  returns it. With no answer it raises the original error, so a failed connection still raises, as the
+  docstring promises. The same holds for BUSY. No service code changed.
+- Tests (`tests/test_release_service.py`): two new cases. The 2 MiB request fails on the old client
+  (BrokenPipeError) in 10 of 10 runs and passes on the new one 20 of 20 runs idle and 10 of 10 under CPU
+  load. The hang-up-with-no-answer case raises on both, and pins that the forgiveness needs an answer.
+
 ### A removed word at a sentence end no longer leaves ",." (P20, 2026-11-28)
 
 - Fix (CARRY roadmap 1.8). When a removable word ended a sentence, the gate removed it and the cleanup that
