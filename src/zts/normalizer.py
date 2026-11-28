@@ -94,6 +94,8 @@ def tidy(text: str) -> str:
     """
     # A mark stranded after other punctuation (". ,") goes first, so the next step cannot glue it on.
     text = patterns.STRANDED_AFTER_PUNCT.sub(r"\1", text)
+    # A mark stranded before a sentence end (", .") is dropped before the next step glues it on (P20).
+    text = patterns.STRANDED_BEFORE_END.sub(r"\1", text)
     # Close up " ," and " ." over spaces or tabs only; never across a line break (P15).
     text = patterns.ORPHAN_PUNCT.sub(r"\1", text)
     # A comma left at the start of a line by a removed phrase is dropped, indentation kept (P15).
