@@ -95,6 +95,13 @@ STRANDED_AFTER_PUNCT: Final = re.compile(
     r"([.!?;:,])" + _INLINE_SPACE + r"+[,;:](?=\s|$)"
 )
 
+#: A comma, semicolon or colon stranded right before a sentence end (", ." / "; ?"), where a removed
+#: word ended the sentence. The stranded mark is dropped and the end is kept. Only spaces or tabs may
+#: stand between them, so ",." in untouched text stays, and an ellipsis is not a sentence end (P20).
+STRANDED_BEFORE_END: Final = re.compile(
+    r"[,;:]" + _INLINE_SPACE + r"+([.!?])(?!\.)"
+)
+
 #: A comma stranded at the start of a line, where a removed phrase opened the line. The comma and the
 #: spaces after it are dropped; indentation is kept. Only a comma followed by whitespace or the end:
 #: ",b,c" (a CSV row) and a "; comment" line are real text, not leftovers (P15).
@@ -130,5 +137,6 @@ __all__ = [
     "WHITESPACE",
     "ORPHAN_PUNCT",
     "STRANDED_AFTER_PUNCT",
+    "STRANDED_BEFORE_END",
     "STRANDED_LINE_START",
 ]

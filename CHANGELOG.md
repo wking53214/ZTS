@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### A removed word at a sentence end no longer leaves ",." (P20, 2026-11-28)
+
+- Fix (CARRY roadmap 1.8). When a removable word ended a sentence, the gate removed it and the cleanup that
+  runs after every gate closed the gap, gluing the comma before it to the end mark: "The drug might cause
+  liver damage, honestly." was delivered as "The drug might cause liver damage,." on every profile. The same
+  happened with a semicolon or colon before the word, and with "?" or "!" as the end.
+- The cleanup now drops a comma, semicolon or colon that stands right before ".", "?" or "!" with only spaces
+  or tabs between them, and keeps the end mark. The gap is required, so ",." in text no gate touched is left
+  alone. An ellipsis is not a sentence end ("Wait, ... no." keeps its comma, as before), and the rule never
+  reaches across a line break (P15).
+- Unchanged: every verdict. "The drug might cause liver damage." is still held on every profile, because an
+  enforced hedge always holds (decision 1.4 B). Thresholds, word lists and the other cleanup steps are
+  unchanged. No change to Enforcer or CNS.
+- Tests (`tests/test_sentence_end_comma.py`): 35 cases, 15 cleanup cases and 5 sentences on all four
+  profiles; 29 fail on the old code, and the other 6 pin behavior that must not change.
+
 ### The CNS pin moves to v4.2.0 (P19, 2026-11-27)
 
 - Pin only (CARRY roadmap 1.6). The `cns` extra and the `production` extra pin CNS `v4.2.0` (`670246f`) instead of
