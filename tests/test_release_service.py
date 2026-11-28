@@ -668,6 +668,40 @@ def test_the_example_client_gets_the_same_answer_as_a_raw_request(running):
     assert again["released"] is False  # the tower refuses a second release with the same release id and grant
 
 
+def test_the_example_client_reads_too_large_when_the_service_hangs_up_mid_send(running):
+    # Roadmap 1.9 (P21): the service stops reading at the size limit, answers TOO_LARGE and hangs up. 2 MiB
+    # cannot fit in the socket buffer, so the client's send always meets that hang-up. The client must still
+    # read the answer the service sent, not raise a broken pipe.
+    s, _, path, _ = running
+    import client
+    answer = client.release(path, release_id="rel-big", scope=SCOPE, text="x" * (2 * 1024 * 1024),
+                            grant=static_grant(s), identity=identity_fields(s.identity))
+    assert answer["released"] is False and answer["reason_code"] == "TOO_LARGE"
+    assert s.sink.calls == []
+
+
+def test_the_example_client_still_raises_when_a_hang_up_comes_with_no_answer(tmp_path):
+    # The other half of 1.9: a broken pipe is forgiven only when an answer follows it. A service that hangs
+    # up without answering is a failed connection, and the client must raise as its docstring promises.
+    import client
+    path = str(Path(tempfile.mkdtemp(dir="/tmp", prefix="zts-cl-")) / "x.sock")
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen(1)
+
+    def hang_up():
+        conn, _ = server.accept()
+        conn.close()
+
+    threading.Thread(target=hang_up, daemon=True).start()
+    try:
+        with pytest.raises(OSError):
+            client.release(path, release_id="r", scope="s", text="x" * (2 * 1024 * 1024), grant=b"g",
+                           identity={})
+    finally:
+        server.close()
+
+
 def test_the_client_refuses_an_answer_that_is_not_the_documented_shape(tmp_path):
     import client
     path = str(Path(tempfile.mkdtemp(dir="/tmp", prefix="zts-cl-")) / "x.sock")
