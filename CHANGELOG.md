@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### ZTS pins CNS v4.4.0 (P22, 2026-12-01)
+
+- The CNS pin moves from v4.3.0 (`3f033c3`) to v4.4.0 (`3c33217`) in `pyproject.toml` (both the `cns` and
+  `production` extras), with the matching pin assertion in `tests/test_cns_independence.py`, the README pin table
+  and identity-dock line, `docs/RELEASE_BOUNDARY.md`, the adapter comment and the CI comment. CNS 4.4.0 adds an
+  optional `Evidence.claim_test` field with a default, so existing ZTS callers are unaffected.
+- Verified: full suite on Python 3.13, all extras, every `ZTS_REQUIRE_*` flag set to 1: 1,824 passed, 0 skipped,
+  coverage 94.56%; mypy on `src/zts` clean. No test edited, no test weakened.
+
 ### The example client reads TOO_LARGE instead of failing on a broken pipe (P21, 2026-11-28)
 
 - Fix (CARRY roadmap 1.9; recorded as known in P18). `examples/release_service/client.py` raised
