@@ -623,13 +623,21 @@ class ZeroTrustSieve:
     REJECT = "reject"
 
     def __init__(
-        self, profile: str | Profile = "default", mode: str = REPAIR
+        self,
+        profile: str | Profile = "default",
+        mode: str = REPAIR,
+        leakage_blocking: Iterable[str] | None = None,
     ) -> None:
         self.profile = get_profile(profile) if isinstance(profile, str) else profile
         if mode not in (self.REPAIR, self.REJECT):
             raise ValueError(f"mode must be {self.REPAIR!r} or {self.REJECT!r}")
         self.mode = mode
         self.normalizer = StructureNormalizer(self.profile.name)
+        #: Leakage flag codes that hold a payload. A deployment's own policy; the default
+        #: holds card numbers, credentials, personal IDs and financial accounts.
+        self.leakage_blocking = (
+            BLOCKING_CODES if leakage_blocking is None else frozenset(leakage_blocking)
+        )
 
     def run(self, payload: str, history: Iterable[str] = ()) -> SieveResult:
         ctx = GateContext(self.profile, list(history), self.normalizer)
@@ -740,7 +748,7 @@ class ZeroTrustSieve:
         ):
             verdict = Verdict.BREACH
         # Leakage applies to every profile and holds the payload at any score.
-        if any(f.code in BLOCKING_CODES for f in leaks):
+        if any(f.code in self.leakage_blocking for f in leaks):
             verdict = Verdict.BREACH
 
         return SieveResult(
