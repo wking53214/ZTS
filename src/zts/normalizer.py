@@ -115,4 +115,4 @@ def normalize_punctuation(text: str) -> str:
     return patterns.EMDASH.sub("–", text)
 
 
-__all__ = ["StructureNormalizer", "MAP", "LIGHT_MAP", "tidy", "normalize_punctuation"]
+__all__ = ["LIGHT_MAP", "MAP", "StructureNormalizer", "normalize_punctuation", "tidy"]

@@ -15,9 +15,9 @@ import threading
 import time
 
 import pytest
-
 from issuer_kit import IssuerKey, make_tls, trust_doc
-from release_kit import Clock  # noqa: F401  (skips this module when Enforcer is not installed)
+from release_kit import Clock
+
 from zts.anchor_tsa import TimestampError, http_post
 from zts.status import HttpStatusRevalidator, StatusUnavailable, https_post
 from zts.trust import TrustRoot
@@ -72,7 +72,7 @@ class Misbehaving:
                     try:
                         if raw.recv(4096) == b"":
                             break
-                    except socket.timeout:
+                    except TimeoutError:
                         continue
                 self.client_gone.set()
                 return

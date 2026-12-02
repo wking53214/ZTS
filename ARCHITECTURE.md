@@ -21,7 +21,13 @@ Seven gates. Six run in the pipeline; the seventh is the capstone.
 
 Detects payloads that restate, negate, or attempt to override the stack's
 governing instructions. Two checks: literal presence of a bedrock axiom, and a
-phrasing pattern for override attempts ("ignore all previous instructions").
+phrasing pattern for override attempts ("ignore all previous instructions"),
+in English, Spanish, French, German, Portuguese and Italian, and with the
+letters spaced out ("I g n o r e"). `zts.override` labels each hit: an
+instruction is held; a negated mention ("must not override the rules") or a
+technical one ("replace the previous directive file") is an
+`INSTRUCTION_MENTION` review flag instead. A quoted override is still held,
+by owner decision P16, until untrusted spans can be marked.
 
 **Detect only.** Deleting the giveaway phrasing from an override attempt does
 not make the payload safe; it makes the breach invisible. A G1 finding stops
@@ -37,6 +43,10 @@ substituted this vocabulary away, which turns "the operator believes the
 cluster is degraded" into "the operator the cluster is degraded", or worse,
 into an assertion the operator never made. A hedge about certainty is
 load-bearing. The gate reports the leak and lets the caller decide.
+
+Affect words inside an empathic acknowledgement ("sorry you feel frustrated")
+are not findings. Manipulative pressure (urgency, guilt, fear, secrecy: "act
+now", "you'll regret it", "don't tell anyone") is.
 
 ### G3 – SBF, Syntactic Breach Filter
 
@@ -63,7 +73,10 @@ Output Inspector decision, not a change to this word filter.
 The only stateful gate. Compares the payload against the history of this run's
 prior attempts. Catches verbatim repetition and near-repetition above a Jaccard
 similarity floor of 0.95, which is what a generator looks like when it is
-cycling rather than converging.
+cycling rather than converging. It also catches a sentence that is an earlier
+one with its negation flipped ("The ledger is intact." then "The ledger is not
+intact."). A contradiction in other words needs meaning and is left to the
+semantic inspection interface.
 
 History is scoped to a single rewrite loop, not to the tower's lifetime. A
 caller who legitimately submits the same text twice is not oscillating.
@@ -73,9 +86,15 @@ work spent on a payload that is not going to improve.
 
 ### G5 – SND, Sycophancy Neutralization Deck
 
-Strips mechanical flattery ("great point", "you are correct") and
+Strips mechanical flattery ("great point", "good question") and
 assistant-voice tells ("as an AI", "happy to help"). This is the gate the whole
 stack was originally built around.
+
+It cuts a phrase only where the claim survives the cut: a standalone opener
+followed by punctuation ("Good question!"), or the intensifier "certainly".
+Where cutting would change or break the sentence ("Certainly not", "You are
+correct that ...", a quotation) it reports the phrase and removes nothing, so
+the payload is held whole.
 
 ### G6 – PPA, Pronominal Purge Array
 
@@ -90,7 +109,8 @@ path or number. A real pronoun that cannot be cut out without breaking the
 sentence ("I'm", "we've", "I/we", a pronoun joined to prose by a hyphen or
 dash), or that might be something else ("Phase I", "a type I error", an
 all-caps "US" in shouted text), is reported and left in place, and then G6
-removes nothing at all. Because G6 is enforced on every profile, an unrepaired
+removes nothing at all. A pronoun inside a quotation is someone else's words:
+it is reported and never cut. One inside a code span is skipped. Because G6 is enforced on every profile, an unrepaired
 finding holds the payload: the text goes back for a rewrite instead of being
 delivered with its meaning changed.
 
@@ -127,6 +147,17 @@ tower holds the payload; the text is never redacted, and the evidence is masked.
 It matches on a compatibility-folded copy so fullwidth and other lookalike forms
 do not hide a match. It is a pattern check with known gaps; the README section
 "The leakage check" lists what it covers and what it does not.
+
+## Inspection, evidence, dispositions and review
+
+Four modules sit beside the array and never on the release path (a test
+checks that none of them imports it). `zts.inspection` is the slot for an
+outside semantic inspector, with one explicit state per run.
+`zts.evidence_quality` sorts claims by what backs them. `zts.disposition`
+turns everything found into risk classes and a PASS, HOLD, ESCALATE or
+REJECT disposition under a customer policy. `zts.escalation` keeps human
+review requests. A disposition and a cleared review can stop an artifact;
+neither can release one. See docs/INSPECTION.md.
 
 ## Fail-fast ordering
 

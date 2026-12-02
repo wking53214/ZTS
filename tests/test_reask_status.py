@@ -12,8 +12,15 @@ import os
 import time
 
 import pytest
+from release_kit import (
+    assert_not_released,
+    build,
+    enforcer,
+    request,
+    run,
+    static_grant,
+)
 
-from release_kit import TEXT, build, enforcer, request, run, static_grant, assert_not_released
 from zts import EnforcerReleaseGate, ReleaseReason
 
 NEW = hasattr(enforcer.Enforcer, "verifier")

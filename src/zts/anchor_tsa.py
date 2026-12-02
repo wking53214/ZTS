@@ -47,12 +47,19 @@ import ssl
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from ._http import HttpFailure, bounded_post
-from .ledger_store import LedgerCorruptionError, LedgerStoreError, _Locked, _open, _read_from, _write_all
+from .ledger_store import (
+    LedgerCorruptionError,
+    LedgerStoreError,
+    _Locked,
+    _open,
+    _read_from,
+    _write_all,
+)
 
 HEAD_DOMAIN = b"zts-ledger-head-v1\x00"
 MAX_RESPONSE_BYTES = 65536
@@ -149,7 +156,7 @@ def verify_token(token_der: bytes, digest: bytes, pinned: list[Any], *, nonce: i
         stamped = info["gen_time"].native
         if stamped.tzinfo is None:
             raise TimestampError("the stamp time has no timezone")
-        stamped = stamped.astimezone(timezone.utc)
+        stamped = stamped.astimezone(UTC)
 
         infos = signed["signer_infos"]
         if len(infos) != 1:
@@ -173,7 +180,7 @@ def verify_token(token_der: bytes, digest: bytes, pinned: list[Any], *, nonce: i
         return stamped
     except TimestampError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
         raise TimestampError(f"the token is malformed: {type(exc).__name__}") from None
 
 
@@ -225,7 +232,7 @@ def _verify_signature(cert: Any, signer: Any, data: bytes, digest_name: str, lib
             raise TimestampError("unsupported signature algorithm")
     except TimestampError:
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
         raise TimestampError("the TSA signature does not verify") from None
 
 
@@ -283,7 +290,7 @@ class Rfc3161Anchor:
         self._fd = _open(self._path)
         self._timeout, self._min_interval = float(timeout), float(min_interval)
         self._transport = transport or (lambda url, body, t: http_post(url, body, t, ssl_context))
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or (lambda: datetime.now(UTC))
         self._skew = max_clock_skew
         self._lock = threading.Lock()
         self._pending: tuple[int, str] | None = None
@@ -301,7 +308,7 @@ class Rfc3161Anchor:
         self._pending_since: float | None = None  # when the oldest unstamped entry was first seen
         try:
             latest = self.latest()
-        except Exception:  # an unreadable receipts file is reported by verify_anchored, not here
+        except Exception:  # an unreadable receipts file is reported by verify_anchored, not here  # noqa: BLE001
             latest = None
         #: Sequence of the newest stamped entry, or -1.
         self._stamped_seq = latest[0] if latest else -1
@@ -349,7 +356,7 @@ class Rfc3161Anchor:
                 self.failures += 1
                 self.last_error = str(exc)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             with self._lock:
                 self.failures += 1
                 self.last_error = f"unexpected: {type(exc).__name__}"
@@ -414,7 +421,7 @@ class Rfc3161Anchor:
             self._on_receipt(dict(receipt))
             with self._lock:
                 self.last_export_error = None
-        except Exception as exc:  # the receipt is already durable here; a failed copy is reported, never fatal
+        except Exception as exc:  # the receipt is already durable here; a failed copy is reported, never fatal  # noqa: BLE001
             with self._lock:
                 self.export_failures += 1
                 self.last_export_error = f"{type(exc).__name__}"
@@ -455,10 +462,10 @@ class Rfc3161Anchor:
             token_der = resp["time_stamp_token"].dump()
         except TimestampError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise TimestampError("the TSA response is malformed") from None
         stamped = verify_token(token_der, digest, self._pinned, nonce=nonce)
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         if abs(now - stamped) > self._skew:
             raise TimestampError("the stamped time is too far from this machine's clock")
         return token_der, stamped
@@ -502,5 +509,13 @@ class Rfc3161Anchor:
         return rec["sequence"], rec["head"], stamped
 
 
-__all__ = ["Rfc3161Anchor", "TimestampError", "build_request", "head_digest", "http_post",
-           "load_pinned", "verify_token", "LedgerStoreError"]
+__all__ = [
+    "LedgerStoreError",
+    "Rfc3161Anchor",
+    "TimestampError",
+    "build_request",
+    "head_digest",
+    "http_post",
+    "load_pinned",
+    "verify_token",
+]

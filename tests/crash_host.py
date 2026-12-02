@@ -3,7 +3,7 @@
 It delivers through a sink that announces it has started and then hangs, so the test can kill the process
 in the middle of a delivery. Not a test module: pytest does not collect it.
 """
-# ruff: noqa: E402  (the import path is set from the config file before the project is imported)
+
 import base64
 import json
 import ssl
@@ -13,11 +13,19 @@ from pathlib import Path
 
 cfg = json.load(open(sys.argv[1]))
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from datetime import UTC, datetime
+
 import enforcer
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from issuer_kit import IssuerKey, sign_grant
 from release_kit import SCOPE, TEXT, make_identity
-from zts import DeterministicIntegrityTower, EnforcerReleaseGate, KineticGovernor, ReleaseRequest
+
+from zts import (
+    DeterministicIntegrityTower,
+    EnforcerReleaseGate,
+    KineticGovernor,
+    ReleaseRequest,
+)
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.cns import CNSDock
 from zts.ledger import ValLedger
@@ -25,11 +33,10 @@ from zts.ledger_store import FileLedgerStore
 from zts.replay_postgres import PostgresReplayStore
 from zts.status import HttpStatusRevalidator
 from zts.trust import Ed25519GrantVerifier, TrustRoot
-from datetime import datetime, timezone  # noqa: E402
 
 
 def now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 root = TrustRoot.from_dict(cfg["trust_doc"])

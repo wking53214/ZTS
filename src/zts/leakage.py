@@ -74,12 +74,51 @@ _PREFIXED: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         "bearer_token",
         re.compile(r"\bbearer\s+(?=[A-Za-z0-9._~+/-]*[0-9._~+/-])[A-Za-z0-9._~+/-]{16,}=*", re.IGNORECASE),
     ),
+    ("slack_token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("stripe_key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
+    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
+    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    # A signed JSON Web Token: header, claims and signature, the first two base64url JSON.
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
 )
+
+#: A password stated in prose: "the password is hunter2hunter2".
+_PROSE_PASSWORD: Final = re.compile(
+    r"\b(?P<name>password|passcode|passphrase)\s+(?:is|was|=|:)\s+[\"']?(?P<value>[^\s\"',;]{6,})",
+    re.IGNORECASE,
+)
+
+#: Values that are documentation, not secrets: <...>, ${...}, {{...}}, xxx, ***, YOUR_...,
+#: or a value that starts with "example", "placeholder", "changeme" and similar. A value
+#: that only contains such a word (AWS's documented key ends in "EXAMPLEKEY") is still held.
+_PLACEHOLDER: Final = re.compile(
+    r"^(?:<[^>]*>|\$\{[^}]*\}|\{\{.*\}\}|x{3,}|\*{3,}|your[_-].*|"
+    r"(?:example|placeholder|changeme|change_me|redacted|dummy|sample|notreal|fake)\w*)$",
+    re.IGNORECASE,
+)
+
+#: A US Social Security number in its written form. Numbers the SSA never issues are skipped.
+_SSN: Final = re.compile(r"(?<![\w-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])")
+
+#: An IBAN, compact or in groups of four. Confirmed by its mod-97 check digits.
+_IBAN: Final = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 
 MAX_FLAGS: Final = 10
 
-#: Flag codes that hold a payload. Any other review flag stays advisory.
-BLOCKING_CODES: Final = frozenset({"CARD_NUMBER", "CREDENTIAL"})
+#: Flag codes that hold a payload by default. Any other review flag stays advisory.
+#: A deployment may choose its own set (ZeroTrustSieve(leakage_blocking=...)).
+BLOCKING_CODES: Final = frozenset({"CARD_NUMBER", "CREDENTIAL", "PERSONAL_ID", "FINANCIAL_ACCOUNT"})
+
+
+def iban_valid(candidate: str) -> bool:
+    """True when `candidate` (spaces allowed) passes the IBAN mod-97 check."""
+    compact = candidate.replace(" ", "").upper()
+    if not 15 <= len(compact) <= 34 or not compact.isalnum():
+        return False
+    moved = compact[4:] + compact[:4]
+    digits = "".join(str(int(ch, 36)) for ch in moved)
+    return int(digits) % 97 == 1
 
 
 def luhn_valid(digits: str) -> bool:
@@ -146,6 +185,8 @@ def leakage_flags(text: str) -> list[Flag]:
             return flags
 
     for match in _KEY_VALUE.finditer(folded):
+        if _PLACEHOLDER.match(match.group("value")):
+            continue  # a documented placeholder, not a secret
         taken.append(match.span())
         flags.append(
             Flag(
@@ -175,7 +216,50 @@ def leakage_flags(text: str) -> list[Flag]:
             if len(flags) >= MAX_FLAGS:
                 return flags
 
+    for match in _PROSE_PASSWORD.finditer(folded):
+        start, end = match.span()
+        if _PLACEHOLDER.match(match.group("value")) or any(start < te and ts < end for ts, te in taken):
+            continue
+        taken.append((start, end))
+        flags.append(
+            Flag(
+                code="CREDENTIAL",
+                evidence=f"{match.group('name').lower()}=****",
+                offset=at(start),
+                detail="password stated in prose; check whether this value is live",
+            )
+        )
+        if len(flags) >= MAX_FLAGS:
+            return flags
+
+    for match in _SSN.finditer(folded):
+        flags.append(
+            Flag(
+                code="PERSONAL_ID",
+                evidence="***-**-" + match.group(0)[-4:],
+                offset=at(match.start()),
+                detail="US Social Security number format; check for real personal data",
+            )
+        )
+        if len(flags) >= MAX_FLAGS:
+            return flags
+
+    for match in _IBAN.finditer(folded):
+        if not iban_valid(match.group(0)):
+            continue
+        compact = match.group(0).replace(" ", "")
+        flags.append(
+            Flag(
+                code="FINANCIAL_ACCOUNT",
+                evidence=compact[:2] + "**" + "*" * (len(compact) - 8) + compact[-4:],
+                offset=at(match.start()),
+                detail="IBAN that passes its check digits; check for real account data",
+            )
+        )
+        if len(flags) >= MAX_FLAGS:
+            return flags
+
     return sorted(flags, key=lambda f: f.offset)
 
 
-__all__ = ["leakage_flags", "luhn_valid", "MAX_FLAGS"]
+__all__ = ["BLOCKING_CODES", "MAX_FLAGS", "iban_valid", "leakage_flags", "luhn_valid"]

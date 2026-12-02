@@ -45,7 +45,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -134,7 +134,7 @@ def parse_time(value: Any) -> datetime:
         raise Rejected("claims") from None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise Rejected("claims")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def key_id(raw_public_key: bytes) -> str:
@@ -184,14 +184,14 @@ class TrustRoot:
         self.digest = digest
 
     @classmethod
-    def from_dict(cls, doc: Any) -> "TrustRoot":
+    def from_dict(cls, doc: Any) -> TrustRoot:
         try:
             return cls._build(doc)
         except Rejected as exc:
             raise TrustRootError(f"trust root is malformed ({exc.reason})") from None
 
     @classmethod
-    def _build(cls, doc: Any) -> "TrustRoot":
+    def _build(cls, doc: Any) -> TrustRoot:
         if not isinstance(doc, dict) or set(doc) not in ({"version", "keys"}, {"version", "keys", "serial"}) \
                 or doc["version"] != 1 or not isinstance(doc["keys"], list):
             raise Rejected("document")
@@ -423,7 +423,7 @@ class FileTrustRoot:
             self._serial_store.record(root.serial, root.digest)
         except TrustRootError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise TrustRootError("the trust-root serial store did not answer") from None
         self._checked_at = time.monotonic()
 
@@ -538,19 +538,19 @@ class Ed25519GrantVerifier:
 
     def __init__(
         self,
-        trust: "TrustRoot | FileTrustRoot",
+        trust: TrustRoot | FileTrustRoot,
         *,
         clock: Callable[[], datetime] | None = None,
         on_reject: Callable[[str], None] | None = None,
         max_proof_bytes: int = MAX_PROOF_BYTES,
     ) -> None:
         self._trust = trust
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or (lambda: datetime.now(UTC))
         self._on_reject = on_reject
         self._max = max_proof_bytes
 
     @property
-    def trust(self) -> "TrustRoot | FileTrustRoot":
+    def trust(self) -> TrustRoot | FileTrustRoot:
         """The trust root this verifier checks against. Read-only; for deployment checks."""
         return self._trust
 
@@ -572,7 +572,7 @@ class Ed25519GrantVerifier:
             self._notify(exc.reason)
         except TrustRootError:
             self._notify("trust_root")
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._notify("error")
         raise enforcer.ProofVerificationError("the proof was not accepted")
 
@@ -580,13 +580,13 @@ class Ed25519GrantVerifier:
         if self._on_reject is not None:
             try:
                 self._on_reject(reason)
-            except Exception:  # nosec B110
+            except Exception:  # nosec B110  # noqa: BLE001
                 pass  # an alerting hook must never turn a refusal into something else
 
     def _verify(self, proof: Any, enforcer: Any) -> Any:
         header_b64, claims_b64, sig_b64 = split_signed(proof, GRANT_TYPE.encode(), self._max)
         kid = read_header(header_b64, GRANT_TYPE)
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         key = lookup_key(self._root(), kid, ROLE_GRANT, now)
         signature = b64u_decode(sig_b64)
         if len(signature) != 64:
@@ -616,8 +616,24 @@ def _enforcer_or_raise() -> Any:
 
 
 __all__ = [
-    "ALGORITHM", "Ed25519GrantVerifier", "FileTrustRoot", "GRANT_TYPE", "Rejected", "ROLE_GRANT",
-    "ROLE_IDENTITY", "ROLE_STATUS", "TrustRoot", "TrustRootError", "TrustedKey", "b64u_decode", "b64u_encode",
-    "key_id", "lookup_key", "parse_time", "read_header", "split_signed", "strict_json",
+    "ALGORITHM",
+    "GRANT_TYPE",
+    "ROLE_GRANT",
+    "ROLE_IDENTITY",
+    "ROLE_STATUS",
+    "Ed25519GrantVerifier",
+    "FileTrustRoot",
+    "Rejected",
+    "TrustRoot",
+    "TrustRootError",
+    "TrustedKey",
+    "b64u_decode",
+    "b64u_encode",
+    "key_id",
+    "lookup_key",
+    "parse_time",
+    "read_header",
+    "split_signed",
+    "strict_json",
     "verify_signature",
 ]

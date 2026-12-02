@@ -12,16 +12,21 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from issuer_kit import IssuerKey, StatusService, sign_grant, trust_doc
 from pg_kit import cluster  # noqa: F401
 from release_kit import SCOPE, TEXT, Sink, enforcer, make_identity, run, tap_entries
 from tsa_kit import Tsa
-from zts import DeterministicIntegrityTower, EnforcerReleaseGate, KineticGovernor, ReleaseRequest
+
+from zts import (
+    DeterministicIntegrityTower,
+    EnforcerReleaseGate,
+    KineticGovernor,
+    ReleaseRequest,
+)
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.cns import CNSDock
 from zts.ledger import ValLedger
@@ -32,7 +37,7 @@ from zts.trust import Ed25519GrantVerifier, TrustRoot
 
 
 def now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Shared:
@@ -296,6 +301,7 @@ def test_production_validation_refuses_when_a_real_component_is_missing_or_weak(
 def test_production_refuses_a_replay_table_that_has_lost_a_uniqueness_constraint(world):
     """Without UNIQUE(request_id) a release id could be reused. The tower must not start on that table."""
     import psycopg
+
     from zts.replay_postgres import ReplayStoreError
     PostgresReplayStore(world.shared.cluster.dsn, table=world.shared.table).close()
     with psycopg.connect(world.shared.cluster.dsn, autocommit=True) as c:

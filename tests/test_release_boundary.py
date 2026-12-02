@@ -17,9 +17,9 @@ import hashlib
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from release_kit import (
     OTHER_TEXT,
@@ -41,6 +41,7 @@ from release_kit import (
     static_grant,
     tap_entries,
 )
+
 from zts.cns import CNSDock
 from zts.ledger import LedgerAnchorError, ValLedger
 
@@ -413,6 +414,7 @@ def test_attack_23_an_identity_that_is_not_a_cns_identity(tmp_path, mode):
 
 def test_attack_23_an_artifact_that_is_not_known_or_not_compatible(tmp_path, mode):
     import dataclasses
+
     from zts.cns import EpistemicStatus
     s = build(tmp_path)
     for broken in (
@@ -725,7 +727,7 @@ def test_an_allow_that_never_ran_the_protected_callback_is_not_a_release(tmp_pat
     The stand-in below lies: it reports ALLOW and "invoked" without running the
     callback. This tests the adapter's own rule, not Enforcer.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     s = build(tmp_path)
 
@@ -736,7 +738,7 @@ def test_an_allow_that_never_ran_the_protected_callback_is_not_a_release(tmp_pat
                 reason_code="VERIFIED_ACTION_BOUND_GRANT",
                 message="claimed",
                 request_id=envelope.request_id,
-                evaluated_at=datetime.now(timezone.utc),
+                evaluated_at=datetime.now(UTC),
             )
             return enforcer.ExecutionOutcome(decision=decision, action_invoked=True, value=None)
 

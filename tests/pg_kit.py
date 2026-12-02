@@ -26,7 +26,7 @@ def _skip(reason: str):
 
 
 try:
-    import psycopg  # noqa: F401
+    import psycopg
 except ImportError:
     _skip("psycopg is not installed")
 

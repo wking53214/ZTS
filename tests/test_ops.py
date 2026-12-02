@@ -11,12 +11,24 @@ import json
 import logging
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from release_kit import (
-    TEXT, HmacVerifier, Sink, StatusSource, build, enforcer, request, run,
+    TEXT,
+    HmacVerifier,
+    Sink,
+    StatusSource,
+    build,
+    enforcer,
+    request,
+    run,
 )
-from zts import DeterministicIntegrityTower, EnforcerReleaseGate, ProductionConfigError, ReleaseState
+
+from zts import (
+    DeterministicIntegrityTower,
+    EnforcerReleaseGate,
+    ProductionConfigError,
+    ReleaseState,
+)
 from zts.ledger import ValLedger
 from zts.ledger_store import FileLedgerAnchor, FileLedgerStore
 from zts.ops import FAIL, PASS, UNKNOWN, audit_event

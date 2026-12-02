@@ -42,7 +42,7 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .cns.adapter import CNSDock
@@ -169,7 +169,7 @@ def call_with_timeout(fn: Callable[..., Any], timeout: float | None, *args: Any)
     def runner() -> None:
         try:
             box["value"] = fn(*args)
-        except BaseException as exc:  # carried back to the caller
+        except BaseException as exc:  # carried back to the caller  # noqa: BLE001
             box["error"] = exc
         finally:
             done.set()
@@ -334,7 +334,7 @@ class ReleaseOutcome:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class EnforcerReleaseGate:
@@ -451,7 +451,7 @@ class EnforcerReleaseGate:
             return self._release(request, payload, profile, action, state, cancelled)
         except _Deny as denial:
             return self._outcome(state, request, profile, denial.reason)
-        except Exception as exc:  # fail closed: an unexpected error is a denial
+        except Exception as exc:  # fail closed: an unexpected error is a denial  # noqa: BLE001
             if isinstance(exc, ReleaseAbort):
                 return self._outcome(state, request, profile, exc.reason)
             if state.started:
@@ -466,7 +466,7 @@ class EnforcerReleaseGate:
         payload: str,
         profile: str,
         action: Callable[[str], Any],
-        state: "_State",
+        state: _State,
         cancelled: Callable[[], bool] | None = None,
     ) -> ReleaseOutcome:
         if not isinstance(request, ReleaseRequest):
@@ -533,7 +533,7 @@ class EnforcerReleaseGate:
                 proof = call_with_timeout(request.proof_provider, self.timeout, state.candidate)
             except CallTimeout:
                 raise _Deny(ReleaseReason.PROOF_PROVIDER_TIMEOUT) from None
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 raise _Deny(ReleaseReason.PROOF_PROVIDER_ERROR) from None
             if cancelled is not None and cancelled():
                 raise _Deny(ReleaseReason.CANCELLED)
@@ -601,7 +601,7 @@ class EnforcerReleaseGate:
         except (TypeError, ValueError):
             return False
 
-    def _execute_bounded(self, envelope: Any, proof: Any, guarded: Callable[[], Any], state: "_State") -> Any:
+    def _execute_bounded(self, envelope: Any, proof: Any, guarded: Callable[[], Any], state: _State) -> Any:
         """Call Enforcer, giving up after ``timeout``, without letting a late call deliver.
 
         A timed-out call keeps running on its thread. If it has not reached the
@@ -620,7 +620,7 @@ class EnforcerReleaseGate:
         def runner() -> None:
             try:
                 box["value"] = self._enforcer.execute(envelope, proof, guarded, **extra)
-            except BaseException as exc:
+            except BaseException as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 box["error"] = exc
             finally:
                 done.set()
@@ -654,7 +654,7 @@ class EnforcerReleaseGate:
         try:
             claims = verifier.verify_and_decode(proof)
             status = revalidator.revalidate(envelope, claims)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise ReleaseAbort(ReleaseReason.STATUS_RECHECK_FAILED) from None
         if not isinstance(status, enforcer.AuthorizationStatus):
             raise ReleaseAbort(ReleaseReason.STATUS_RECHECK_FAILED)
@@ -677,7 +677,7 @@ class EnforcerReleaseGate:
             raise _Deny(ReleaseReason.CNS_UNAVAILABLE) from None
         except CNSContractError:
             raise _Deny(ReleaseReason.CNS_CONTRACT_INCOMPATIBLE) from None
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise _Deny(ReleaseReason.CNS_UNAVAILABLE) from None
 
         artifact = request.artifact
@@ -685,7 +685,7 @@ class EnforcerReleaseGate:
             raise _Deny(ReleaseReason.CNS_IDENTITY_UNTRUSTED)
         try:
             fresh = self._dock.to_zts_artifact(request.identity)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise _Deny(ReleaseReason.CNS_IDENTITY_UNTRUSTED) from None
 
         if (
@@ -702,19 +702,19 @@ class EnforcerReleaseGate:
             raise _Deny(ReleaseReason.CNS_CONTRACT_INCOMPATIBLE)
         try:
             self._dock.verify_docked_artifact(request.identity, artifact)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             raise _Deny(ReleaseReason.CNS_VERIFICATION_FAILED) from None
         if self.identity_verifier is not None:
             try:
                 ok = call_with_timeout(self.identity_verifier, self.timeout, request.identity) is True
-            except Exception:  # includes CallTimeout: an authenticator that cannot answer is a no
+            except Exception:  # includes CallTimeout: an authenticator that cannot answer is a no  # noqa: BLE001
                 ok = False
             if not ok:
                 raise _Deny(ReleaseReason.IDENTITY_NOT_AUTHENTICATED)
 
     def _outcome(
         self,
-        state: "_State",
+        state: _State,
         request: ReleaseRequest | None,
         profile: str,
         reason: str,
@@ -788,20 +788,20 @@ def _decision_record(decision: Any) -> dict[str, object]:
 
 __all__ = [
     "ENVELOPE_SCHEMA_VERSION",
+    "NOT_ATTEMPTED_REASONS",
+    "PARAMETERS_VERSION",
+    "RELEASE_OPERATION",
+    "TARGET_TYPE",
+    "CallTimeout",
     "EnforcerContractError",
     "EnforcerReleaseGate",
     "EnforcerUnavailableError",
-    "PARAMETERS_VERSION",
-    "RELEASE_OPERATION",
     "ReleaseAbort",
-    "CallTimeout",
-    "NOT_ATTEMPTED_REASONS",
     "ReleaseCandidate",
     "ReleaseOutcome",
-    "ReleaseState",
     "ReleaseReason",
     "ReleaseRequest",
-    "TARGET_TYPE",
+    "ReleaseState",
     "artifact_sha256",
     "call_with_timeout",
     "enforcer_version_supported",

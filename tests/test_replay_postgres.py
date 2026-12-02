@@ -11,14 +11,18 @@ import multiprocessing
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from cleanup_kit import closed_after_test, resource_warnings
 from pg_kit import cluster  # noqa: F401  (session fixture)
 from release_kit import TEXT, assert_not_released, build, request, run, static_grant
-from zts.replay_postgres import PostgresReplayStore, PostgresSerialStore, ReplayStoreError
+
+from zts.replay_postgres import (
+    PostgresReplayStore,
+    PostgresSerialStore,
+    ReplayStoreError,
+)
 
 
 @pytest.fixture
@@ -120,7 +124,7 @@ def test_a_dropped_connection_fails_that_call_and_the_next_one_recovers(cluster,
 
 
 def test_prune_removes_only_rows_whose_grant_expired_long_ago(store):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     store.consume("iss", "old", "r-old", now - timedelta(hours=1))
     store.consume("iss", "recent", "r-recent", now - timedelta(seconds=10))
     store.consume("iss", "future", "r-future", now + timedelta(minutes=5))

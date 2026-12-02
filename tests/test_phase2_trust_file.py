@@ -12,9 +12,9 @@ import os
 import threading
 
 import pytest
-
 from issuer_kit import IssuerKey, trust_doc
 from release_kit import Clock
+
 from zts.trust import MAX_TRUST_BYTES, FileTrustRoot, TrustRootError
 
 CLOCK = Clock()

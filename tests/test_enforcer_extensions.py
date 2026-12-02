@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from release_kit import build, enforcer, request, run
 
 NEW = hasattr(enforcer.Enforcer, "describe")

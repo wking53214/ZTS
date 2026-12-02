@@ -22,7 +22,8 @@ from __future__ import annotations
 import pytest
 
 from zts.gates import Gate
-from zts.profiles import PROFILES, get as get_profile
+from zts.profiles import PROFILES
+from zts.profiles import get as get_profile
 from zts.result import Verdict
 from zts.sieve import ZeroTrustSieve
 

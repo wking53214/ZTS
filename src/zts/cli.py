@@ -11,9 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import asdict
 
-from . import __version__, audit as audit_text
+from . import __version__
+from . import audit as audit_text
 from .gates import CANONICAL_ORDER, FAIL_FAST_ORDER
 from .profiles import PROFILES
 from .result import SieveResult, Verdict
@@ -125,7 +125,7 @@ def cmd_profiles(args: argparse.Namespace) -> int:
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
-    from .bench import run_bench, format_bench
+    from .bench import format_bench, run_bench
 
     print(format_bench(run_bench(iterations=args.iterations)))
     return 0

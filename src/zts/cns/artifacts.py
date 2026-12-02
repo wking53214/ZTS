@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Tuple
 
 
 class EpistemicStatus(str, Enum):
@@ -14,39 +13,39 @@ class EpistemicStatus(str, Enum):
 @dataclass(frozen=True, slots=True)
 class AuthorityProvenanceArtifact:
     # Identity
-    tenant_id: Optional[str]
-    subject_id: Optional[str]
-    roles: Tuple[str, ...]
+    tenant_id: str | None
+    subject_id: str | None
+    roles: tuple[str, ...]
     identity_status: EpistemicStatus
 
     # Trust / Authentication
-    trust_level: Optional[str]
-    authentication_method: Optional[str]
+    trust_level: str | None
+    authentication_method: str | None
     verified: bool
     signature_present: bool
     trust_status: EpistemicStatus
 
     # Authority
-    authority_source: Optional[str]
-    authority_id: Optional[str]
-    delegation_chain: Tuple[str, ...]
+    authority_source: str | None
+    authority_id: str | None
+    delegation_chain: tuple[str, ...]
     delegation_status: EpistemicStatus
-    scope: Tuple[str, ...]
+    scope: tuple[str, ...]
     scope_status: EpistemicStatus
-    claimed_action: Optional[str]
+    claimed_action: str | None
     authority_status: EpistemicStatus
 
     # Provenance / Integrity
-    provenance_ref: Optional[str]
-    subject_digest: Optional[str]
-    canonical_representation: Optional[str]
+    provenance_ref: str | None
+    subject_digest: str | None
+    canonical_representation: str | None
     integrity_status: EpistemicStatus
 
     # Contract metadata
-    cns_contract_version: Optional[str]
+    cns_contract_version: str | None
     adapter_version: str
     compatibility_status: str
-    translation_notes: Tuple[str, ...]
+    translation_notes: tuple[str, ...]
 
     # Overall
     overall_status: EpistemicStatus

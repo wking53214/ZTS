@@ -35,8 +35,8 @@ def test_coverage_floor_is_branch_coverage_at_or_above_the_baseline():
 
 
 def test_ci_runs_both_checks():
-    assert re.search(r"^  typecheck:\n(?:    .*\n|\n)*?        run: mypy$", WORKFLOW, re.M)
-    assert re.search(r"^  coverage:\n(?:    .*\n|\n)*?        run: python -m pytest tests/ .*--cov=zts", WORKFLOW, re.M)
+    assert re.search(r"^  typecheck:\n(?:    .*\n|\n)*?        run: mypy$", WORKFLOW, re.MULTILINE)
+    assert re.search(r"^  coverage:\n(?:    .*\n|\n)*?        run: python -m pytest tests/ .*--cov=zts", WORKFLOW, re.MULTILINE)
 
 
 def test_every_type_ignore_is_a_documented_runtime_guard():

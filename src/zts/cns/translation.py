@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
+from typing import Any
 
 from .artifacts import AuthorityProvenanceArtifact, EpistemicStatus
-
 
 ADAPTER_VERSION = "0.1.0"
 
@@ -14,7 +13,7 @@ def _value(source: Any, name: str, default: Any = None) -> Any:
     return getattr(source, name, default)
 
 
-def _tuple(value: Any) -> Tuple[str, ...]:
+def _tuple(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, str):
@@ -24,7 +23,7 @@ def _tuple(value: Any) -> Tuple[str, ...]:
     return tuple(value)
 
 
-def _enum_value(value: Any) -> Optional[str]:
+def _enum_value(value: Any) -> str | None:
     if value is None:
         return None
     return getattr(value, "value", value)
@@ -33,7 +32,7 @@ def _enum_value(value: Any) -> Optional[str]:
 def translate_identity(
     identity: Any,
     *,
-    cns_contract_version: Optional[str] = None,
+    cns_contract_version: str | None = None,
     compatibility_status: str = "compatible",
 ) -> AuthorityProvenanceArtifact:
     """

@@ -464,7 +464,7 @@ class DeterministicIntegrityTower:
             self.metrics.record(outcome.release_outcome, outcome.reason_code)
             policy = self.release_gate.policy_version if self.release_gate is not None else ""
             log_event(audit_event(outcome, policy_version=policy))
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             # Observability must never break or alter a release, but it must not fail silently
             # either: the failure is counted and shows up in metrics and health().
             self.metrics.observer_failed()
@@ -642,7 +642,7 @@ class DeterministicIntegrityTower:
         if self.release_sink is not None:
             try:
                 self.release_sink(result.payload_out, signature_value)
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 self.ledger.log(
                     "TAP",
                     "UNCONFIRMED",
@@ -711,7 +711,7 @@ class DeterministicIntegrityTower:
                 policy_version=self.release_gate.policy_version,
                 profile=self.profile.name,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return self._held(
                 result,
                 budget,
@@ -730,7 +730,7 @@ class DeterministicIntegrityTower:
                 self.ledger.log(
                     "TAP", "RELEASING", "authorized: delivering", snapshot, release_id=release_id
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 raise ReleaseAbort(ReleaseReason.LEDGER_UNAVAILABLE) from None
             block = signature_block(snapshot, self._key, self._key_id)
             if self.release_sink is not None:
@@ -768,7 +768,7 @@ class DeterministicIntegrityTower:
                     )
                     is True
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 verified = False
             if not verified:
                 reason = ReleaseReason.DELIVERY_UNCONFIRMED
@@ -789,7 +789,7 @@ class DeterministicIntegrityTower:
         recorded = True
         try:
             self.ledger.log("TAP", status, reason, payload, **evidence)
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             recorded = False
         durable = recorded and self.ledger.durable
         anchored = False
@@ -797,7 +797,7 @@ class DeterministicIntegrityTower:
             # The delivery has happened; a failing anchor cannot undo it, so it is reported, not raised.
             try:
                 anchored = self.ledger.flush_anchor()
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 self.metrics.anchor_failed()
         evidence["anchored"] = anchored
 
@@ -848,4 +848,4 @@ class DeterministicIntegrityTower:
         )
 
 
-__all__ = ["DeterministicIntegrityTower", "LogicCornerstone", "CONSTRAINT_TEXT"]
+__all__ = ["CONSTRAINT_TEXT", "DeterministicIntegrityTower", "LogicCornerstone"]

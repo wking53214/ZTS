@@ -46,7 +46,7 @@ class Profile:
         """Does a finding from `gate` fail the payload?"""
         return gate in self.enforced
 
-    def with_threshold(self, threshold: int) -> "Profile":
+    def with_threshold(self, threshold: int) -> Profile:
         return replace(self, threshold=threshold)
 
 
@@ -115,4 +115,4 @@ def get(name: str = "default") -> Profile:
         ) from None
 
 
-__all__ = ["Profile", "PROFILES", "DEFAULT", "OPS", "EXEC", "LEGAL", "get"]
+__all__ = ["DEFAULT", "EXEC", "LEGAL", "OPS", "PROFILES", "Profile", "get"]

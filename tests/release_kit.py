@@ -25,12 +25,12 @@ import hmac
 import json
 import os
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-
 from cleanup_kit import closed_after_test
 
 if os.environ.get("ZTS_REQUIRE_ENFORCER") == "1":
@@ -41,9 +41,8 @@ if os.environ.get("ZTS_REQUIRE_CNS") == "1":
     import cns
 else:
     cns = pytest.importorskip("cns")
-from cns.governance import IdentityContext, TrustLevel  # noqa: E402
-
-from enforcer import (  # noqa: E402
+from cns.governance import IdentityContext, TrustLevel
+from enforcer import (
     ActionEnvelope,
     AuthorizationStatus,
     AuthorizationStatusValue,
@@ -53,11 +52,11 @@ from enforcer import (  # noqa: E402
     SQLiteReplayStore,
 )
 
-from zts import DeterministicIntegrityTower, KineticGovernor  # noqa: E402
-from zts.cns import CNSDock  # noqa: E402
-from zts.ledger import ValLedger  # noqa: E402
-from zts.ledger_store import FileLedgerStore  # noqa: E402
-from zts.release import EnforcerReleaseGate, ReleaseRequest  # noqa: E402
+from zts import DeterministicIntegrityTower, KineticGovernor
+from zts.cns import CNSDock
+from zts.ledger import ValLedger
+from zts.ledger_store import FileLedgerStore
+from zts.release import EnforcerReleaseGate, ReleaseRequest
 
 TEXT = "Disk utilization reached 94% on node 3 at 02:17 UTC."
 OTHER_TEXT = "Disk utilization reached 12% on node 9 at 04:41 UTC."
@@ -71,7 +70,7 @@ class Clock:
     """The clock Enforcer, the issuer and the status source all share."""
 
     def __init__(self) -> None:
-        self.now = datetime(2026, 11, 4, 12, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 4, 12, 0, 0, tzinfo=UTC)
 
     def __call__(self) -> datetime:
         return self.now
@@ -347,7 +346,7 @@ def request(
     """A release request. By default the grant is issued, for the exact artifact, on demand."""
     artifact = artifact if artifact is not None else stack.artifact
     if proof is None and provider == "default":
-        def provider(candidate: Any) -> bytes:  # noqa: F811
+        def provider(candidate: Any) -> bytes:
             stack.candidates.append(candidate)
             envelope = ActionEnvelope.from_canonical_bytes(candidate.envelope_bytes)
             return mint(envelope, stack.clock, **overrides)

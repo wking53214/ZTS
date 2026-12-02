@@ -11,7 +11,6 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from release_kit import (
     TEXT,
     build,
@@ -19,6 +18,7 @@ from release_kit import (
     run,
     tap_entries,
 )
+
 from zts import ReleaseState
 from zts.ledger import ValLedger
 

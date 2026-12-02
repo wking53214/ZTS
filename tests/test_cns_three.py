@@ -11,8 +11,14 @@ import enum
 import os
 
 import pytest
-
-from release_kit import build, make_identity, request, run, static_grant, assert_not_released
+from release_kit import (
+    assert_not_released,
+    build,
+    make_identity,
+    request,
+    run,
+    static_grant,
+)
 
 cns = pytest.importorskip("cns")
 MAJOR3 = int(cns.__version__.split(".")[0]) >= 3
@@ -20,7 +26,7 @@ if not MAJOR3 and os.environ.get("ZTS_REQUIRE_CNS_3") == "1":
     raise RuntimeError(f"ZTS_REQUIRE_CNS_3=1 but the installed CNS is {cns.__version__}")
 pytestmark = pytest.mark.skipif(not MAJOR3, reason="needs CNS 3.x or later")
 
-from zts.cns import CNSDock  # noqa: E402
+from zts.cns import CNSDock
 
 
 class Role(str, enum.Enum):

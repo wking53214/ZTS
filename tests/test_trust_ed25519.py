@@ -11,13 +11,17 @@ import hashlib
 import hmac
 import json
 import os
-import pytest
 
+import pytest
 from issuer_kit import IssuerKey, b64, grant_claims, sign_blob, sign_grant, trust_doc
 from release_kit import Clock, enforcer, envelope_for, make_identity
+
 from zts.cns import CNSDock
 from zts.trust import (
-    Ed25519GrantVerifier, FileTrustRoot, TrustRoot, TrustRootError,
+    Ed25519GrantVerifier,
+    FileTrustRoot,
+    TrustRoot,
+    TrustRootError,
 )
 
 ProofError = enforcer.ProofVerificationError

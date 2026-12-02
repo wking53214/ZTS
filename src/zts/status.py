@@ -35,7 +35,7 @@ import json
 import secrets
 import ssl
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -92,7 +92,7 @@ class HttpStatusRevalidator:
     def __init__(
         self,
         base_url: str,
-        trust: "TrustRoot | FileTrustRoot",
+        trust: TrustRoot | FileTrustRoot,
         *,
         timeout: float = 3.0,
         ssl_context: ssl.SSLContext | None = None,
@@ -110,7 +110,7 @@ class HttpStatusRevalidator:
         self._trust = trust
         self._timeout = float(timeout)
         self._transport = transport or (lambda url, body, t: https_post(url, body, t, ssl_context))
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or (lambda: datetime.now(UTC))
         self._on_reject = on_reject
         # What readiness may say about the channel. A caller-supplied transport is opaque, so it is
         # never called verified; a context that does not demand a certificate and a host name is not either.
@@ -126,7 +126,7 @@ class HttpStatusRevalidator:
         return f"zts-http-status/{self._host}"
 
     @property
-    def trust(self) -> "TrustRoot | FileTrustRoot":
+    def trust(self) -> TrustRoot | FileTrustRoot:
         """The trust root whose ``status`` keys this client accepts. Read-only; for deployment checks."""
         return self._trust
 
@@ -152,7 +152,7 @@ class HttpStatusRevalidator:
         except StatusUnavailable:
             self._notify("unavailable")
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._notify("error")
             raise StatusUnavailable("the status answer could not be obtained") from None
 
@@ -160,14 +160,14 @@ class HttpStatusRevalidator:
         if self._on_reject is not None:
             try:
                 self._on_reject(reason)
-            except Exception:  # nosec B110
+            except Exception:  # nosec B110  # noqa: BLE001
                 pass  # an alerting hook must never change a refusal
 
     def _verify(self, raw: bytes, request: dict[str, str], enforcer: Any) -> Any:
         header_b64, body_b64, sig_b64 = split_signed(raw, STATUS_TYPE.encode(), MAX_RESPONSE_BYTES)
         kid = read_header(header_b64, STATUS_TYPE)
         root = self._trust.current() if isinstance(self._trust, FileTrustRoot) else self._trust
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         key = lookup_key(root, kid, ROLE_STATUS, now)
         signature = b64u_decode(sig_b64)
         if len(signature) != 64:
@@ -191,4 +191,4 @@ class HttpStatusRevalidator:
             checked_at=parse_time(body["checked_at"]), valid_until=parse_time(body["valid_until"]))
 
 
-__all__ = ["HttpStatusRevalidator", "STATUS_TYPE", "StatusUnavailable", "https_post"]
+__all__ = ["STATUS_TYPE", "HttpStatusRevalidator", "StatusUnavailable", "https_post"]

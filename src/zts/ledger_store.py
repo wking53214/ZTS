@@ -119,7 +119,7 @@ class _Locked:
     def __init__(self, fd: int) -> None:
         self._fd = fd
 
-    def __enter__(self) -> "_Locked":
+    def __enter__(self) -> _Locked:
         fcntl.flock(self._fd, fcntl.LOCK_EX)
         return self
 

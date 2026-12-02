@@ -11,15 +11,15 @@ import datetime as dt
 import uuid
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from pg_kit import cluster  # noqa: F401  (session fixture)
+
 from zts.ops import _probe_replay_store
 from zts.replay_postgres import PostgresReplayStore
 
 
 def real_now():
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.UTC)
 
 def test_a_table_that_loses_a_constraint_after_startup_denies_instead_of_replaying(cluster):
     import psycopg

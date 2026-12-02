@@ -13,13 +13,18 @@ import re
 from pathlib import Path
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from pg_kit import cluster  # noqa: F401  (session fixture)
 from test_production_assembly import world  # noqa: F401  (fixture: a fully assembled production tower)
+
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.ops import RECOMMENDED_LIMITS
-from zts.replay_postgres import MIN_GRACE, PostgresReplayStore, PostgresSerialStore, ReplayStoreError
+from zts.replay_postgres import (
+    MIN_GRACE,
+    PostgresReplayStore,
+    PostgresSerialStore,
+    ReplayStoreError,
+)
 from zts.trust import FileTrustRoot, TrustRootError
 
 GUIDE = Path(__file__).resolve().parents[1] / "docs" / "DEPLOYMENT.md"
@@ -28,7 +33,7 @@ TEXT = GUIDE.read_text(encoding="utf-8")
 
 def blocks(language: str, marker: str) -> list[str]:
     pattern = rf"```{language}\n{re.escape(marker)}\n(.*?)```"
-    return re.findall(pattern, TEXT, flags=re.S)
+    return re.findall(pattern, TEXT, flags=re.DOTALL)
 
 
 def test_the_guide_has_the_blocks_this_test_checks():
@@ -48,7 +53,7 @@ def test_the_python_blocks_import_real_names_and_call_real_signatures_with_real_
             if not isinstance(node, ast.Call):
                 continue
             try:
-                target = eval(compile(ast.Expression(node.func), "<guide>", "eval"), scope)  # noqa: S307
+                target = eval(compile(ast.Expression(node.func), "<guide>", "eval"), scope)
             except Exception:
                 continue  # a name the guide leaves to you (export_receipt, deliver, ...) or a method call
             if not (inspect.isclass(target) or inspect.isfunction(target)):
@@ -79,8 +84,8 @@ def test_the_sql_runs_and_the_roles_get_exactly_the_access_the_guide_claims(clus
     def as_role(name):
         return admin.replace("user=zts", f"user={name}")
 
-    expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)
-    gone = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+    expires = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=5)
+    gone = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
 
     release = closed_after_test(PostgresReplayStore(as_role("zts_release"), create=False))
     assert release.consume("i", "n1", "r1", expires_at=expires) is True
@@ -179,9 +184,9 @@ def test_every_script_the_guide_names_exists():
 def test_the_acceptance_record_has_a_section_for_every_acceptance_test_in_the_guide():
     """docs/ACCEPTANCE_RECORD.md must stay in step with section 9: one section per row, in order, with the same subject."""
     record = (Path(__file__).resolve().parents[1] / "docs" / "ACCEPTANCE_RECORD.md").read_text(encoding="utf-8")
-    rows = re.findall(r"^\| (\d+) \| (.+?) \| .+? \| .+? \|$", TEXT.split("## 9. Acceptance tests")[1].split("###")[0], re.M)
+    rows = re.findall(r"^\| (\d+) \| (.+?) \| .+? \| .+? \|$", TEXT.split("## 9. Acceptance tests")[1].split("###")[0], re.MULTILINE)
     assert [int(n) for n, _ in rows] == list(range(1, 15))
-    sections = re.findall(r"^### (\d+)\. ", record, re.M)
+    sections = re.findall(r"^### (\d+)\. ", record, re.MULTILINE)
     assert [int(n) for n in sections] == list(range(1, 15))
     for number in range(1, 15):
         body = record.split(f"### {number}. ")[1].split("\n---")[0].split("\n### ")[0]
