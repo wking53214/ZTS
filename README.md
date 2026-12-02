@@ -17,8 +17,14 @@ look at it.
 
 ## What ZTS does, and does not do
 
-**Does.** It removes first-person voice, hedging, flattery and affect vocabulary from
-generated text; it detects attempts to overwrite its own governing instructions; and it
+**Does.** It removes standalone first-person voice, conversational puffery and flattery
+openers from generated text where cutting them leaves the claim unchanged, and holds the text
+whole where a cut would change it (a quotation, a negation). It reports hedges and affect
+vocabulary and leaves them in place. It detects attempts to overwrite its governing
+instructions, in English and five other languages, and holds card numbers, credentials,
+personal IDs and bank account numbers. It offers an interface for outside semantic
+inspectors, evidence classes, risk dispositions and human review (see
+[docs/INSPECTION.md](docs/INSPECTION.md)); none of these can release anything. And it
 holds the result at G7 until something outside the pipeline authorizes that exact release.
 At G7 it enforces an [Enforcer](https://github.com/wking53214/Enforcer) authorization
 decision, delivers through a protected callback, asks the receiving side whether the
@@ -379,12 +385,12 @@ zts scrub --strict "..." || echo "breached" # exit 1 on breach, for CI
 
 | Gate | Code | Name | Cost | Action |
 |------|------|------|------|--------|
-| G1 | AB | Axiomatic Base | lexical | detect only |
-| G2 | SCF | Semantic Contamination Filter | semantic | detect only |
+| G1 | AB | Axiomatic Base | lexical | detect only; negated or technical mentions are review flags |
+| G2 | SCF | Semantic Contamination Filter | semantic | detect only; empathy is not a finding, manipulative pressure is |
 | G3 | SBF | Syntactic Breach Filter | syntactic | report hedges; strip puffery |
-| G4 | HCA | Historical Context Anchor | semantic | detect only |
-| G5 | SND | Sycophancy Neutralization Deck | lexical | strip |
-| G6 | PPA | Pronominal Purge Array | syntactic | strip; hold when a cut would change meaning |
+| G4 | HCA | Historical Context Anchor | semantic | detect only: repetition and flipped negation |
+| G5 | SND | Sycophancy Neutralization Deck | lexical | strip a standalone opener; hold when a cut would change meaning |
+| G6 | PPA | Pronominal Purge Array | syntactic | strip; hold a quoted pronoun or when a cut would change meaning |
 | G7 | TAP | The Architect's Protocol | manual | hold or release |
 
 Execution order is `G6 → G3 → G1 → G5 → G2 → G4`, sorted by cost. `G7` is the
@@ -408,7 +414,10 @@ on something still tells you about it.
 ## The leakage check
 
 Separate from the gates, every profile runs a leakage check on the text the gates produced
-(`src/zts/leakage.py`). A hit holds the payload (verdict `breach`) at any score, on every profile. It
+(`src/zts/leakage.py`). By default a hit holds the payload (verdict `breach`) at any score, on every
+profile. Which codes hold is a deployment choice: `ZeroTrustSieve(leakage_blocking={...})`; the default is
+`CARD_NUMBER`, `CREDENTIAL`, `PERSONAL_ID` and `FINANCIAL_ACCOUNT`. A code that does not hold is still
+reported as a flag, because detection is not permission to disclose. It
 never rewrites or redacts the text, and its flag never contains the secret: a card shows only its last
 four digits, a credential only its name.
 
@@ -426,7 +435,16 @@ What it catches:
 - **Known formats**: AWS access key ids (`AKIA...`), GitHub tokens (`ghp_...` and relatives), `sk-...`
   API keys, any PEM or PGP private key header (`RSA`, `EC`, `DSA`, `OPENSSH`, `ENCRYPTED`, `PGP ...
   BLOCK`), an `Authorization:` header with a known scheme (`Bearer`, `Basic`, `Digest`, `Token` and
-  others), and a bearer token of 16 or more characters outside a header.
+  others), and a bearer token of 16 or more characters outside a header. Also Slack (`xox...`), Google
+  (`AIza...`), Stripe (`sk_live_`, `rk_test_` and relatives), GitLab (`glpat-`) and npm (`npm_`) tokens, and
+  signed JSON Web Tokens.
+- **Passwords in prose**: "the password (or passcode, passphrase) is ..." with a value of six or more
+  characters.
+- **Personal ID** (`PERSONAL_ID`): a US Social Security number written `123-45-6789`, skipping numbers the
+  SSA never issues (000, 666, 900 to 999).
+- **Bank account** (`FINANCIAL_ACCOUNT`): an IBAN, compact or grouped, that passes its mod-97 check digits.
+- **Placeholders are not held**: a value such as `YOUR_API_KEY_HERE`, `<password>`, `${TOKEN}`, `xxxx` or one
+  starting with `example`, `changeme` or `placeholder`. A value that only contains such a word is still held.
 
 What it does not catch (a pattern check passes any secret in a form it does not know):
 
@@ -436,7 +454,9 @@ What it does not catch (a pattern check passes any secret in a form it does not 
   or a value shorter than eight characters.
 - A card number with two or more separators between digits, split by words, written in words, or
   shorter or longer than 13 to 19 digits. A card that fails the checksum is ignored on purpose.
-- Other personal data: account and routing numbers, national id numbers, names, addresses, phone numbers.
+- Other personal data: US account and routing numbers, national id numbers other than the US SSN, dates of
+  birth, names, addresses, phone numbers, and personal data that is only sensitive in combination.
+- A password stated in a form other than "password is ..." ("the login is root with passphrase X").
 - Anything encoded (base64, hex, URL encoding) or spread across several payloads.
 
 It can also hold text that holds no secret: prose such as `the secret: everyone knew` has the shape of an

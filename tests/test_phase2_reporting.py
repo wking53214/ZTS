@@ -16,14 +16,19 @@ import ssl
 import uuid
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from issuer_kit import IssuerKey, trust_doc
 from pg_kit import cluster  # noqa: F401  (session fixture)
-from release_kit import enforcer, request, run, build
+from release_kit import build, enforcer, request, run
+
 from zts import DeterministicIntegrityTower, EnforcerReleaseGate
 from zts.ops import (
-    AVAILABILITY_REASONS, EXPECTED_REASONS, SECURITY_REASONS, ReleaseMetrics, _probe_replay_store, _probe_status,
+    AVAILABILITY_REASONS,
+    EXPECTED_REASONS,
+    SECURITY_REASONS,
+    ReleaseMetrics,
+    _probe_replay_store,
+    _probe_status,
 )
 from zts.release import ReleaseReason
 from zts.replay_postgres import PostgresReplayStore
@@ -32,14 +37,14 @@ from zts.trust import Ed25519GrantVerifier, FileTrustRoot, TrustRoot
 
 
 def real_now():
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.UTC)
 
 
 # ------------------------------------------------------------------- alert buckets
 
 
 def _enforcer_codes():
-    import enforcer.gate as gate
+    from enforcer import gate
 
     found = set(re.findall(r'"([A-Z][A-Z_]{5,})"', inspect.getsource(gate)))
     return found - {"VERIFIED_ACTION_BOUND_GRANT"}

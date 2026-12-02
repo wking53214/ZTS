@@ -23,7 +23,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-
 from issuer_kit import make_tls
 from release_kit import SCOPE, TEXT, build, static_grant
 

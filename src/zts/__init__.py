@@ -22,6 +22,7 @@ came from and which parts of the original claims survived verification.
 from __future__ import annotations
 
 from .capstone import ArchitectsProtocol, ReleaseDecision, ReleaseMode
+from .dashboard import TelemetryDashboard
 from .gates import (
     CANONICAL_ORDER,
     FAIL_FAST_ORDER,
@@ -31,9 +32,16 @@ from .gates import (
 )
 from .governor import Budget, KineticGovernor
 from .ledger import LedgerEntry, ValLedger
-from .ledger_store import FileLedgerAnchor, FileLedgerStore, LedgerCorruptionError, LedgerStoreError
+from .ledger_store import (
+    FileLedgerAnchor,
+    FileLedgerStore,
+    LedgerCorruptionError,
+    LedgerStoreError,
+)
 from .normalizer import StructureNormalizer
 from .ops import ProductionConfigError, ReadinessReport, ReleaseMetrics
+from .profiles import PROFILES, Profile
+from .profiles import get as get_profile
 from .release import (
     EnforcerReleaseGate,
     ReleaseCandidate,
@@ -42,12 +50,9 @@ from .release import (
     ReleaseRequest,
     ReleaseState,
 )
-from .profiles import PROFILES, Profile
-from .profiles import get as get_profile
 from .result import Finding, Flag, GateResult, SieveResult, TowerResult, Verdict
 from .sieve import BEDROCK_AXIOMS, PENALTIES, ZeroTrustSieve
 from .tower import DeterministicIntegrityTower, LogicCornerstone, TowerClosedError
-from .dashboard import TelemetryDashboard
 
 __version__ = "13.0.0"
 

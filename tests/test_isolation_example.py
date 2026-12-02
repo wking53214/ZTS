@@ -39,7 +39,7 @@ needs_accounts = pytest.mark.skipif(not users_available(), reason="needs root, t
 
 
 def directive(name):
-    return re.findall(rf"^{name}=(.*)$", UNIT, re.M)
+    return re.findall(rf"^{name}=(.*)$", UNIT, re.MULTILINE)
 
 
 @pytest.mark.parametrize("name,value", [
@@ -155,7 +155,7 @@ def test_each_loosened_permission_is_found_and_only_those(world):
     os.chmod(root / "var/lib/zts/ledger.jsonl", 0o666)    # a ledger anyone can write
     os.chmod(root / "etc/zts", 0o777)                     # a configuration directory anyone can add to
     code, out = run_as("nobody", root, config)
-    failed = sorted(re.findall(r"^FAIL +must not (.+?):", out, re.M))
+    failed = sorted(re.findall(r"^FAIL +must not (.+?):", out, re.MULTILINE))
     assert code == 1
     assert failed == sorted([f"read {root}/etc/zts/secrets/delivery.cred", f"write {root}/var/lib/zts/ledger.jsonl",
                              f"create a file in {root}/etc/zts"]), out
@@ -181,7 +181,7 @@ def test_a_path_that_does_not_exist_is_an_error_never_a_pass(world):
     config["must_not_read"].append(str(root / "etc/zts/secrets/typo.cred"))
     os.chmod(root / "etc/zts/secrets", 0o755)  # visible, so the typo is distinguishable from a permission refusal
     code, out = run_as("nobody", root, config)
-    assert code == 1 and re.search(r"^ERROR +must not read .*typo.cred", out, re.M)
+    assert code == 1 and re.search(r"^ERROR +must not read .*typo.cred", out, re.MULTILINE)
 
 
 @needs_accounts
@@ -202,8 +202,8 @@ def test_a_reachable_address_fails_and_an_unreachable_one_passes(world):
     finally:
         listener.close()
     assert code == 1
-    assert re.search(rf"^FAIL +must not connect to 127.0.0.1:{open_port}: connected", out, re.M)
-    assert re.search(rf"^PASS +must not connect to 127.0.0.1:{closed_port}", out, re.M)
+    assert re.search(rf"^FAIL +must not connect to 127.0.0.1:{open_port}: connected", out, re.MULTILINE)
+    assert re.search(rf"^PASS +must not connect to 127.0.0.1:{closed_port}", out, re.MULTILINE)
 
 
 @needs_accounts

@@ -13,8 +13,17 @@ import threading
 import time
 
 import pytest
+from release_kit import (
+    TEXT,
+    ActionEnvelope,
+    Sink,
+    build,
+    mint,
+    request,
+    run,
+    tap_entries,
+)
 
-from release_kit import ActionEnvelope, Sink, TEXT, build, mint, request, run, tap_entries
 from zts import ReleaseState, TowerClosedError
 
 

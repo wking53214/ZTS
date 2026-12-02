@@ -10,10 +10,10 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from issuer_kit import IssuerKey, StatusService, trust_doc
 from release_kit import Clock, assert_not_released, build, enforcer, request, run
 from test_trust_ed25519 import issuer_provider
+
 from zts.status import HttpStatusRevalidator, StatusUnavailable
 from zts.trust import Ed25519GrantVerifier, TrustRoot
 

@@ -96,4 +96,4 @@ def _percentile(sorted_values: list[float], q: float) -> float:
     return round(sorted_values[index], 4)
 
 
-__all__ = ["TelemetryDashboard", "DEFAULT_WINDOW", "RELEASED", "HELD_BY_SIEVE", "HELD_BY_RELEASE"]
+__all__ = ["DEFAULT_WINDOW", "HELD_BY_RELEASE", "HELD_BY_SIEVE", "RELEASED", "TelemetryDashboard"]

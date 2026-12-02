@@ -9,9 +9,9 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-
 from issuer_kit import make_tls
 from tsa_kit import Tsa
+
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.receipts import HttpsReceiptExporter, ReceiptExportError
 

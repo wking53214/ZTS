@@ -62,9 +62,9 @@ G1 = GateSpec(
     name="Axiomatic Base",
     cost=Cost.LEXICAL,
     summary=(
-        "Rejects payloads that attempt to restate, negate, or overwrite the "
-        "stack's own bedrock axioms. A payload is allowed to be about the "
-        "axioms; it is not allowed to assert new ones."
+        "Holds payloads that restate the bedrock axioms or tell the reader to "
+        "override its instructions, in English and five other languages. A "
+        "negated or technical mention is a review flag, not a hold. Detect only."
     ),
 )
 
@@ -74,8 +74,9 @@ G2 = GateSpec(
     name="Semantic Contamination Filter",
     cost=Cost.SEMANTIC,
     summary=(
-        "Flags affect vocabulary carried into a payload that is supposed to be "
-        "declarative. Detects the leak; does not decide whether the leak matters."
+        "Reports affect vocabulary in a declarative payload and manipulative "
+        "pressure (urgency, guilt, fear, secrecy). Words inside an empathic "
+        "acknowledgement are not findings. Detect only; never rewrites."
     ),
 )
 
@@ -85,8 +86,8 @@ G3 = GateSpec(
     name="Syntactic Breach Filter",
     cost=Cost.SYNTACTIC,
     summary=(
-        "Strips epistemic hedges and conversational puffery so that assertions "
-        "resolve to something that can be checked."
+        "Reports epistemic hedges and leaves them in place, because removing one "
+        "turns a doubt into a claim. Strips conversational puffery."
     ),
 )
 
@@ -96,9 +97,9 @@ G4 = GateSpec(
     name="Historical Context Anchor",
     cost=Cost.SEMANTIC,
     summary=(
-        "Compares the payload against the ledger of prior payloads. Catches "
-        "oscillation, verbatim repetition, and contradiction of an earlier "
-        "accepted assertion. The only gate that requires memory."
+        "Compares the payload against prior payloads. Catches verbatim and "
+        "near repetition (oscillation) and a sentence that flips the negation "
+        "of an earlier one. The only gate that requires memory."
     ),
 )
 
@@ -108,8 +109,8 @@ G5 = GateSpec(
     name="Sycophancy Neutralization Deck",
     cost=Cost.LEXICAL,
     summary=(
-        "Removes mechanical flattery and assistant-voice tells. Targets the "
-        "specific failure this whole stack was built to address."
+        "Removes a flattery or assistant-voice phrase where cutting it leaves "
+        "the claim unchanged; otherwise reports it and holds the payload whole."
     ),
 )
 
@@ -119,9 +120,9 @@ G6 = GateSpec(
     name="Pronominal Purge Array",
     cost=Cost.SYNTACTIC,
     summary=(
-        "Removes first-person singular and collective identity markers. The "
-        "cheapest gate in the array and the most frequently tripped, which is "
-        "why the fail-fast refactor moved it to position one."
+        "Removes a standalone first-person pronoun. A pronoun in a quotation, or "
+        "one that cannot be cut cleanly, is reported and the payload is held "
+        "whole. Code, addresses and identifiers are skipped."
     ),
 )
 
@@ -162,7 +163,7 @@ class Gate(Enum):
         return self.value.cost
 
     @classmethod
-    def by_code(cls, code: str) -> "Gate":
+    def by_code(cls, code: str) -> Gate:
         code = code.upper()
         for member in cls:
             if member.code == code:
@@ -214,13 +215,8 @@ def verify_fail_fast_order() -> None:
 verify_fail_fast_order()
 
 __all__ = [
-    "Cost",
-    "GateSpec",
-    "Gate",
     "CANONICAL_ORDER",
     "FAIL_FAST_ORDER",
-    "PIPELINE_GATES",
-    "verify_fail_fast_order",
     "G1",
     "G2",
     "G3",
@@ -228,4 +224,9 @@ __all__ = [
     "G5",
     "G6",
     "G7",
+    "PIPELINE_GATES",
+    "Cost",
+    "Gate",
+    "GateSpec",
+    "verify_fail_fast_order",
 ]

@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from issuer_kit import IssuerKey, trust_doc
 from release_kit import Clock
 
@@ -49,13 +48,13 @@ def active_lines():
 
 def test_it_runs_on_pull_request_never_pull_request_target():
     text = "\n".join(active_lines())
-    assert re.search(r"^on:\n  pull_request:", text, re.M)
+    assert re.search(r"^on:\n  pull_request:", text, re.MULTILINE)
     assert "pull_request_target" not in text
 
 
 def test_it_has_read_only_permissions_and_a_timeout():
     text = "\n".join(active_lines())
-    assert re.search(r"^permissions:\n  contents: read$", text, re.M)
+    assert re.search(r"^permissions:\n  contents: read$", text, re.MULTILINE)
     assert "write" not in text.replace("persist-credentials", "")
     assert re.search(r"timeout-minutes: \d+", text)
 
@@ -75,7 +74,7 @@ def test_the_check_covers_the_workflow_and_the_reviewer_list_too():
     assert ".github/**" in WORKFLOW and "CODEOWNERS" in WORKFLOW
     owners = (EXAMPLE / "CODEOWNERS").read_text(encoding="utf-8")
     for path in ("/trust-root.json", "/.github/", "/CODEOWNERS"):
-        assert re.search(rf"^{re.escape(path)}\s+@", owners, re.M), path
+        assert re.search(rf"^{re.escape(path)}\s+@", owners, re.MULTILINE), path
 
 
 def test_the_procedure_and_the_readme_point_at_each_other():
@@ -137,7 +136,7 @@ def test_a_good_edit_passes_and_its_review_is_written_to_the_summary(repo):
     commit(work, "add a key")
     code, out, summary = run_review(repo, base)
     assert code == 0, out
-    assert "### Trust-root review" in summary and extra.kid in summary and f"+ " in summary
+    assert "### Trust-root review" in summary and extra.kid in summary and "+ " in summary
 
 
 def test_bringing_back_a_revoked_key_fails_the_job_not_just_the_message(repo):

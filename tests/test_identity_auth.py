@@ -6,18 +6,17 @@ also the check that the format can be implemented from its description.
 
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-
-from issuer_kit import IssuerKey, b64, trust_doc
+from issuer_kit import IssuerKey, trust_doc
 from release_kit import Clock, build, request, run, static_grant
+
 from zts.identity import Ed25519IdentityVerifier, identity_binding_bytes
 from zts.trust import FileTrustRoot, TrustRoot, TrustRootError
 
@@ -208,8 +207,9 @@ def test_a_key_of_another_role_cannot_vouch_for_an_identity(role):
 def test_an_identity_key_cannot_sign_grants_either(idp):
     """The roles do not leak in the other direction: the grant verifier refuses an identity-role key."""
     pytest.importorskip("enforcer")
-    from zts.trust import Ed25519GrantVerifier
     from release_kit import enforcer
+
+    from zts.trust import Ed25519GrantVerifier
     reasons = []
     verifier_ = Ed25519GrantVerifier(root_for(idp), clock=CLOCK, on_reject=reasons.append)
     from issuer_kit import sign_blob
@@ -387,6 +387,7 @@ def test_the_grant_is_bound_to_the_exact_signed_identity(idp):
     """The signature is part of the subject digest the grant binds, so a grant issued for one token does not fit another."""
     pytest.importorskip("cns")
     from release_kit import make_identity
+
     from zts.cns import CNSDock
     dock = CNSDock()
     dock.connect()
@@ -404,7 +405,7 @@ def test_the_grant_is_bound_to_the_exact_signed_identity(idp):
 
 def real_now():
     """Readiness compares key windows with the real clock, so its tests date their keys in real time."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def live_verifier(idp, **kw):
@@ -442,6 +443,7 @@ def test_readiness_stays_unknown_for_a_custom_hook_however_it_is_named_and_when_
 
 def test_the_live_check_counts_usable_identity_keys_and_degrades_when_the_file_is_emptied(tmp_path, idp):
     import os
+
     from zts.ops import _runtime_adapters
     path = tmp_path / "trust.json"
 

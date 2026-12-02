@@ -18,6 +18,7 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import Any
 
 PASS = "PASS"  # nosec B105
@@ -276,7 +277,7 @@ def _describe(gate: Any) -> dict[str, Any] | None:
         return None
     try:
         out = describe()
-    except Exception:
+    except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
         return None
     return out if isinstance(out, dict) else None
 
@@ -386,10 +387,10 @@ def _generic_adapter(ident: Any, name: str) -> Check | None:
 
 
 def _usable_keys(trust: Any, role: str) -> int:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     root = trust.current() if hasattr(trust, "current") else trust
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return sum(1 for k in root.keys.values() if k.role == role and k.usable_at(now))
 
 
@@ -521,7 +522,7 @@ def _sqlite_durability(store: Any, described: Any, can_describe: bool) -> bool |
     try:
         rows = connection.execute("PRAGMA database_list").fetchall()
         files = [row[2] for row in rows if row[1] == "main"]
-    except Exception:
+    except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
         return None
     return bool(files and files[0])
 
@@ -579,12 +580,12 @@ def check_runtime(tower: Any) -> list[Check]:
         try:
             _load_enforcer()
             checks.append(Check("enforcer_importable", PASS, "Enforcer imports and is a supported release"))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             checks.append(Check("enforcer_importable", FAIL, str(exc)))
         try:
             gate.dock.connect()
             checks.append(Check("cns_importable", PASS, "CNS imports and is a supported release"))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             checks.append(Check("cns_importable", FAIL, str(exc)))
     anchor = getattr(tower.ledger, "anchor", None)
     last_error = getattr(anchor, "last_error", None)
@@ -607,16 +608,16 @@ def check_runtime(tower: Any) -> list[Check]:
 
 __all__ = [
     "AVAILABILITY_REASONS",
-    "Check",
     "EXPECTED_REASONS",
     "FAIL",
     "LOGGER",
     "PASS",
+    "SECURITY_REASONS",
+    "UNKNOWN",
+    "Check",
     "ProductionConfigError",
     "ReadinessReport",
     "ReleaseMetrics",
-    "SECURITY_REASONS",
-    "UNKNOWN",
     "audit_event",
     "check_configuration",
     "check_runtime",

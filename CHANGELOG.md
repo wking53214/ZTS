@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Inspection, evidence, dispositions and gate corrections (the 9.5 mission, 2026-12-01)
+
+- Gates. G6 never cuts a quoted pronoun (it holds) and skips code spans. G5 removes a phrase only where the
+  claim survives the cut; "Certainly not" and "You are correct that ..." are held whole. G1 labels each
+  override phrase: an instruction is held, a negated or technical mention is an `INSTRUCTION_MENTION` review
+  flag; overrides in Spanish, French, German, Portuguese and Italian and spelled-out letters are held; quoted
+  overrides stay held (P16). G4 catches a flipped negation of an earlier sentence. G2 skips empathic
+  acknowledgements and reports manipulative pressure. Gate descriptions now match the code.
+- Leakage. Slack, Google, Stripe, GitLab, npm and JWT tokens, passwords in prose, US SSNs (`PERSONAL_ID`) and
+  IBANs with their check digits (`FINANCIAL_ACCOUNT`). Placeholder values are not held. The codes that hold are
+  a deployment choice (`ZeroTrustSieve(leakage_blocking=...)`).
+- New modules, none on the release path: `zts.inspection`, `zts.evidence_quality`, `zts.disposition`,
+  `zts.escalation`, `zts.override`. See docs/INSPECTION.md.
+- A labelled corpus (49 cases) with recorded false-negative and false-positive counts, locked by a test.
+- Ruff findings 394 to 134 (src 136 to 9) by safe automatic fixes; the 44 broad `except` clauses in `src` were
+  each reviewed (all fail closed) and marked.
+- One test edit, asserting the behaviour that changed: `tests/test_g6_meaning.py::
+  test_pronoun_inside_quotes_or_brackets_is_still_standalone` (a quoted pronoun is now held, not cut). Safe
+  automatic lint fixes also touched test files (import order, `UTC`, type syntax); no assertion changed.
 ### Provenance check: claims must trace to words in a source file (2026-12-01)
 
 - New module `zts.provenance`, outside the gate array, so the seven gates and their tests are unchanged.

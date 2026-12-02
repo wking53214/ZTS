@@ -11,17 +11,20 @@ import os
 import pytest
 
 if os.environ.get("ZTS_REQUIRE_CNS") == "1":  # CI: a missing cns is a failure, not a skip
-    import cns.gate as gate
+    from cns import gate
 else:
     gate = pytest.importorskip("cns.gate")
 
-import cns  # noqa: E402
-from cns.governance import IdentityContext, TrustLevel  # noqa: E402
+import cns
+from cns.governance import IdentityContext, TrustLevel
 
-from zts.cns import (  # noqa: E402
-    CNSContractError, CNSDock, CNSVerificationError, EpistemicStatus,
+from zts.cns import (
+    CNSContractError,
+    CNSDock,
+    CNSVerificationError,
+    EpistemicStatus,
 )
-from zts.cns.adapter import cns_version_supported  # noqa: E402
+from zts.cns.adapter import cns_version_supported
 
 SUBJECT = "zts.cns.identity"
 

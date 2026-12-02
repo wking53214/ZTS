@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from zts.bench import run_bench, format_bench
+from zts.bench import format_bench, run_bench
 from zts.gates import FAIL_FAST_ORDER
 
 
