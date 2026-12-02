@@ -58,4 +58,4 @@ def causality_flags(text: str) -> list[Flag]:
     ]
 
 
-__all__ = ["TRIGGER", "CODE", "DETAIL", "causality_flags"]
+__all__ = ["CODE", "DETAIL", "TRIGGER", "causality_flags"]

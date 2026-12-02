@@ -12,9 +12,16 @@ import subprocess
 import time
 
 import pytest
-
 from tsa_kit import Tsa
-from zts.anchor_tsa import Rfc3161Anchor, TimestampError, build_request, head_digest, load_pinned, verify_token
+
+from zts.anchor_tsa import (
+    Rfc3161Anchor,
+    TimestampError,
+    build_request,
+    head_digest,
+    load_pinned,
+    verify_token,
+)
 from zts.ledger import ValLedger
 from zts.ledger_store import FileLedgerStore, LedgerCorruptionError
 
@@ -46,7 +53,7 @@ def test_tokens_from_an_independent_tsa_verify_for_both_key_types_and_several_ha
         a.publish(3, HEAD)
         assert a.latest() == (3, HEAD)
         (seq, head, stamped), = a.verify_all()
-        assert (seq, head) == (3, HEAD) and abs(dt.datetime.now(dt.timezone.utc) - stamped) < dt.timedelta(minutes=2)
+        assert (seq, head) == (3, HEAD) and abs(dt.datetime.now(dt.UTC) - stamped) < dt.timedelta(minutes=2)
     finally:
         t.close()
 
@@ -130,7 +137,7 @@ def test_a_signature_digest_that_is_too_weak_is_refused(tmp_path):
 
 
 def test_a_stamp_far_from_this_machines_clock_is_refused(tsa, tmp_path):
-    future = lambda: dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)  # noqa: E731
+    future = lambda: dt.datetime.now(dt.UTC) + dt.timedelta(days=1)
     a = anchor_for(tsa, tmp_path, clock=future)
     a.publish(1, HEAD)
     with pytest.raises(TimestampError, match="clock"):

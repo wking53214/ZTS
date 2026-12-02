@@ -10,14 +10,14 @@ import importlib.util
 import json
 import ssl
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-
 from issuer_kit import make_tls
 from tsa_kit import Tsa
+
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.receipts import HttpsReceiptExporter
 
@@ -161,7 +161,7 @@ def test_s3_writes_are_conditional_and_locked_in_compliance_mode():
     call = s3.calls[0]
     assert call["IfNoneMatch"] == "*" and call["ObjectLockMode"] == "COMPLIANCE"
     assert call["Bucket"] == "audit-bucket" and call["Key"] == "receipts/000000000001.json"
-    days = (call["ObjectLockRetainUntilDate"] - datetime.now(timezone.utc)) / timedelta(days=1)
+    days = (call["ObjectLockRetainUntilDate"] - datetime.now(UTC)) / timedelta(days=1)
     assert 399 < days <= 400
 
 

@@ -64,7 +64,7 @@ class ReplayStoreError(RuntimeError):
 def _close_quietly(conn: Any) -> None:
     try:
         conn.close()
-    except Exception:  # nosec B110
+    except Exception:  # nosec B110  # noqa: BLE001
         pass  # closing a dead connection may fail; nothing depends on it
 
 
@@ -128,7 +128,7 @@ class PostgresReplayStore:
                 self._dsn, autocommit=True, connect_timeout=max(1, self._timeout_ms // 1000))
             conn.autocommit = True
             conn.execute(f"SET statement_timeout = {self._timeout_ms}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             if conn is not None:
                 _close_quietly(conn)  # connected, but could not be set up: do not leave it open
             raise ReplayStoreError(f"cannot connect to the replay database: {type(exc).__name__}") from None
@@ -176,7 +176,7 @@ class PostgresReplayStore:
                     raise ReplayStoreError(f"table {t} exists without its uniqueness constraints; refusing to use it")
         except ReplayStoreError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._drop()
             raise ReplayStoreError(f"cannot create the replay table: {type(exc).__name__}") from None
 
@@ -197,7 +197,7 @@ class PostgresReplayStore:
             return cur.rowcount == 1
         except ReplayStoreError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._drop()
             raise ReplayStoreError(f"the replay database did not answer: {type(exc).__name__}") from None
 
@@ -226,7 +226,7 @@ class PostgresReplayStore:
             return cur.rowcount
         except ReplayStoreError:
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._drop()
             raise ReplayStoreError(f"prune failed: {type(exc).__name__}") from None
 
@@ -242,7 +242,7 @@ class PostgresReplayStore:
         """Reachable, and the two uniqueness constraints this store depends on are really there."""
         try:
             return self._constraints_present(self._conn())
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._drop()
             return False
 
@@ -252,7 +252,7 @@ class PostgresReplayStore:
         if self._dsn:
             try:
                 parsed = _psycopg().conninfo.conninfo_to_dict(self._dsn)
-            except Exception:
+            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 parsed = {}
             info["host"] = parsed.get("host") or parsed.get("hostaddr") or "(default)"
             info["sslmode"] = parsed.get("sslmode", "prefer")
@@ -305,7 +305,7 @@ class PostgresSerialStore:
                     f"CREATE TABLE IF NOT EXISTS {self._table} (name text PRIMARY KEY, "
                     "serial bigint NOT NULL CHECK (serial > 0), digest text NOT NULL, "
                     "updated_at timestamptz NOT NULL DEFAULT now())")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._pg._drop()
             raise TrustRootError(f"cannot create the trust-root serial table: {type(exc).__name__}") from None
 
@@ -322,7 +322,7 @@ class PostgresSerialStore:
                     f"updated_at = now() WHERE {t}.serial < EXCLUDED.serial",
                     (self._name, serial, digest))
                 row = conn.execute(f"SELECT serial, digest FROM {t} WHERE name = %s", (self._name,)).fetchone()  # nosec B608
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._pg._drop()
             raise TrustRootError(f"the trust-root serial store did not answer: {type(exc).__name__}") from None
         if row is None or (row[0], row[1]) != (serial, digest):

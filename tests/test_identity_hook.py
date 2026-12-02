@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 
 import pytest
-
 from release_kit import assert_not_released, build, make_identity, request, run
+
 from zts import ReleaseState
 
 

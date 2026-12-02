@@ -8,13 +8,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-
 from cleanup_kit import resource_warnings
+
 from zts._http import HttpFailure, bounded_post
 
 
 class _Handler(BaseHTTPRequestHandler):
-    def do_POST(self):  # noqa: N802 (http.server's name)
+    def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", "0")))
         status, body = self.server.answer  # type: ignore[attr-defined]
         self.send_response(status)

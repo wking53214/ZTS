@@ -32,12 +32,22 @@ tell whether the identity provider authenticated the person properly. The signed
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from .trust import (
-    FileTrustRoot, Rejected, ROLE_IDENTITY, TrustRoot, TrustRootError, b64u_decode, lookup_key, read_header,
-    split_signed, strict_json, verify_signature,
+    ROLE_IDENTITY,
+    FileTrustRoot,
+    Rejected,
+    TrustRoot,
+    TrustRootError,
+    b64u_decode,
+    lookup_key,
+    read_header,
+    split_signed,
+    strict_json,
+    verify_signature,
 )
 
 IDENTITY_TYPE = "zts-identity-1"
@@ -75,7 +85,7 @@ class Ed25519IdentityVerifier:
 
     def __init__(
         self,
-        trust: "TrustRoot | FileTrustRoot",
+        trust: TrustRoot | FileTrustRoot,
         *,
         audience: str,
         max_lifetime: float = DEFAULT_MAX_LIFETIME,
@@ -90,11 +100,11 @@ class Ed25519IdentityVerifier:
                 raise ValueError(f"{name} must be a positive number of seconds")
         self._trust, self._audience = trust, audience
         self._max_lifetime, self._max_skew = float(max_lifetime), float(max_skew)
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or (lambda: datetime.now(UTC))
         self._on_reject = on_reject
 
     @property
-    def trust(self) -> "TrustRoot | FileTrustRoot":
+    def trust(self) -> TrustRoot | FileTrustRoot:
         """The trust root this verifier checks against. Read-only; for deployment checks."""
         return self._trust
 
@@ -112,7 +122,7 @@ class Ed25519IdentityVerifier:
             self._notify(exc.reason)
         except TrustRootError:
             self._notify("trust_root")
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             self._notify("error")
         else:
             return True
@@ -122,7 +132,7 @@ class Ed25519IdentityVerifier:
         if self._on_reject is not None:
             try:
                 self._on_reject(reason)
-            except Exception:  # nosec B110
+            except Exception:  # nosec B110  # noqa: BLE001
                 pass  # an alerting hook must never turn a refusal into something else
 
     def _verify(self, identity: Any) -> None:
@@ -132,7 +142,7 @@ class Ed25519IdentityVerifier:
             raise Rejected("format")
         header_b64, payload_b64, sig_b64 = split_signed(proof.encode("ascii"), IDENTITY_TYPE.encode(), MAX_SIGNATURE_BYTES)
         kid = read_header(header_b64, IDENTITY_TYPE)
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         key = lookup_key(self._root(), kid, ROLE_IDENTITY, now)
         signature = b64u_decode(sig_b64)
         if len(signature) != 64:
@@ -157,4 +167,4 @@ class Ed25519IdentityVerifier:
             raise Rejected("key_window")
 
 
-__all__ = ["DEFAULT_MAX_LIFETIME", "Ed25519IdentityVerifier", "IDENTITY_TYPE", "identity_binding_bytes"]
+__all__ = ["DEFAULT_MAX_LIFETIME", "IDENTITY_TYPE", "Ed25519IdentityVerifier", "identity_binding_bytes"]

@@ -90,4 +90,4 @@ class KineticGovernor:
         return budget
 
 
-__all__ = ["KineticGovernor", "Budget", "CONSTANT"]
+__all__ = ["CONSTANT", "Budget", "KineticGovernor"]

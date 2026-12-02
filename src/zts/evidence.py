@@ -82,4 +82,4 @@ def evidence_flags(text: str) -> list[Flag]:
     return flags
 
 
-__all__ = ["ABSOLUTE", "MEASURED", "CODE", "DETAIL", "MAX_FLAGS", "evidence_flags"]
+__all__ = ["ABSOLUTE", "CODE", "DETAIL", "MAX_FLAGS", "MEASURED", "evidence_flags"]

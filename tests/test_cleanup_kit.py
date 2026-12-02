@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import cleanup_kit
+import pytest
 
 
 class Closable:

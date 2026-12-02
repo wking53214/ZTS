@@ -4,7 +4,6 @@ opened is closed when it ends."""
 from __future__ import annotations
 
 import pytest
-
 from cleanup_kit import close_all
 
 

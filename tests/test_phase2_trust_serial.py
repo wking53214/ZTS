@@ -18,15 +18,21 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-
 from cleanup_kit import closed_after_test
 from issuer_kit import IssuerKey, trust_doc
 from pg_kit import cluster  # noqa: F401  (session fixture)
 from release_kit import Clock, build, request, run
 from test_trust_ed25519 import issuer_provider
+
 from zts.ops import _probe_rollback
 from zts.replay_postgres import PostgresSerialStore
-from zts.trust import Ed25519GrantVerifier, FileSerialStore, FileTrustRoot, TrustRoot, TrustRootError
+from zts.trust import (
+    Ed25519GrantVerifier,
+    FileSerialStore,
+    FileTrustRoot,
+    TrustRoot,
+    TrustRootError,
+)
 
 CLOCK = Clock()
 

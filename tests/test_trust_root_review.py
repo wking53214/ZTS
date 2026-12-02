@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from issuer_kit import IssuerKey, trust_doc
 from release_kit import Clock
 

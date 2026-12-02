@@ -9,7 +9,7 @@ def test_a_hedge_is_not_deleted_into_a_claim():
 
 def test_a_zero_width_character_does_not_hide_a_hedge():
     plain = audit("The patient might be allergic.")
-    hidden = audit("The patient mi​ght be allergic.")
+    hidden = audit("The patient mi\u200bght be allergic.")
     assert hidden.verdict == plain.verdict and hidden.score == plain.score
 
 

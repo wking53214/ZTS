@@ -12,7 +12,15 @@ from zts.gates import (
     verify_fail_fast_order,
 )
 from zts.profiles import get as get_profile
-from zts.sieve import GateContext, gate_ab, gate_hca, gate_ppa, gate_sbf, gate_scf, gate_snd
+from zts.sieve import (
+    GateContext,
+    gate_ab,
+    gate_hca,
+    gate_ppa,
+    gate_sbf,
+    gate_scf,
+    gate_snd,
+)
 
 
 @pytest.fixture

@@ -11,15 +11,22 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-
 from release_kit import (
-    OTHER_TEXT, TEXT, Sink, build, request, run, static_grant, tap_entries, enforcer,
+    OTHER_TEXT,
+    TEXT,
+    Sink,
     assert_not_released,
+    build,
+    enforcer,
+    request,
+    run,
+    static_grant,
+    tap_entries,
 )
+
 from zts import ReleaseState
-from zts.ledger_store import LedgerCorruptionError
 from zts.ledger import ValLedger
-from zts.ledger_store import FileLedgerAnchor, FileLedgerStore
+from zts.ledger_store import FileLedgerAnchor, FileLedgerStore, LedgerCorruptionError
 
 # A file this module opens and leaves for the garbage collector fails the test that opened it (P9). CPython closes
 # such a file the moment the last reference goes, inside the test, so the failure names the right test.

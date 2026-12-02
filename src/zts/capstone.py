@@ -112,4 +112,4 @@ class ArchitectsProtocol:
         return secrets.token_urlsafe(nbytes)
 
 
-__all__ = ["ArchitectsProtocol", "ReleaseMode", "ReleaseDecision"]
+__all__ = ["ArchitectsProtocol", "ReleaseDecision", "ReleaseMode"]

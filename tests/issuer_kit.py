@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 
 pytest.importorskip("cryptography")
-from cryptography.hazmat.primitives import serialization  # noqa: E402
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
 def b64(raw: bytes) -> str:
@@ -75,18 +75,18 @@ def sign_grant(envelope, clock, key: IssuerKey, *, header: dict | None = None, *
 
 # ---------------------------------------------------------------- TLS and a status service
 
-import datetime as _dt  # noqa: E402
-import ipaddress  # noqa: E402
-import json as _json  # noqa: E402
-import ssl  # noqa: E402
-import threading  # noqa: E402
-import time  # noqa: E402
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+import datetime as _dt
+import ipaddress
+import json as _json
+import ssl
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from cryptography import x509  # noqa: E402
-from cryptography.hazmat.primitives import hashes  # noqa: E402
-from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
-from cryptography.x509.oid import NameOID  # noqa: E402
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 
 def _name(cn: str) -> x509.Name:
@@ -95,7 +95,7 @@ def _name(cn: str) -> x509.Name:
 
 def make_tls(directory, hosts=("localhost", "127.0.0.1")):
     """A throwaway CA and a server certificate for ``hosts``. Returns (ca_pem, cert_pem, key_pem) paths."""
-    now = _dt.datetime.now(_dt.timezone.utc)
+    now = _dt.datetime.now(_dt.UTC)
     ca_key, srv_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
     ca = (x509.CertificateBuilder().subject_name(_name("zts test ca")).issuer_name(_name("zts test ca"))
           .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())

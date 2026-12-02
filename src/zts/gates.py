@@ -163,7 +163,7 @@ class Gate(Enum):
         return self.value.cost
 
     @classmethod
-    def by_code(cls, code: str) -> "Gate":
+    def by_code(cls, code: str) -> Gate:
         code = code.upper()
         for member in cls:
             if member.code == code:
@@ -215,13 +215,8 @@ def verify_fail_fast_order() -> None:
 verify_fail_fast_order()
 
 __all__ = [
-    "Cost",
-    "GateSpec",
-    "Gate",
     "CANONICAL_ORDER",
     "FAIL_FAST_ORDER",
-    "PIPELINE_GATES",
-    "verify_fail_fast_order",
     "G1",
     "G2",
     "G3",
@@ -229,4 +224,9 @@ __all__ = [
     "G5",
     "G6",
     "G7",
+    "PIPELINE_GATES",
+    "Cost",
+    "Gate",
+    "GateSpec",
+    "verify_fail_fast_order",
 ]

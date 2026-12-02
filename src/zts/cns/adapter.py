@@ -8,7 +8,6 @@ from .artifacts import AuthorityProvenanceArtifact, EpistemicStatus
 from .errors import CNSContractError, CNSUnavailableError, CNSVerificationError
 from .translation import ADAPTER_VERSION, make_unavailable_artifact, translate_identity
 
-
 # CNS_CONTRACT_VERSION is the CNS release this seam was first frozen and
 # verified against (tag v2.3.0, commit 41592fb7b6735abe140f745353c09ba3eed8e7a2),
 # and the oldest release the dock accepts. It is not the pin: pyproject.toml

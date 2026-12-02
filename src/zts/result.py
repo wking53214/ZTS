@@ -7,7 +7,6 @@ from enum import Enum
 
 from .gates import Gate
 
-
 #: Stands in for matched or payload text in a redacted result.
 REDACTED = "[redacted]"
 
@@ -112,7 +111,7 @@ class SieveResult:
     def elapsed_ms(self) -> float:
         return self.elapsed_ns / 1_000_000
 
-    def redacted(self) -> "SieveResult":
+    def redacted(self) -> SieveResult:
         """A copy with no payload text in it: for results whose output was withheld.
 
         Blanks the payload before and after, each gate's payload before and
@@ -203,11 +202,11 @@ class TowerResult:
 
 
 __all__ = [
-    "Verdict",
+    "REDACTED",
     "Finding",
     "Flag",
     "GateResult",
     "SieveResult",
     "TowerResult",
-    "REDACTED",
+    "Verdict",
 ]

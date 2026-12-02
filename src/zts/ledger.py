@@ -29,9 +29,9 @@ here so nothing downstream claims more:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
-import contextlib
 import json
 import os
 import secrets
@@ -271,7 +271,7 @@ class ValLedger:
                 self._anchor.catch_up(newest.sequence, newest.digest)  # type: ignore[union-attr]
                 reason = behind(newest.sequence)
             return reason
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return "unverifiable"
 
     def verify_anchored(self) -> tuple[bool, str]:
@@ -292,7 +292,7 @@ class ValLedger:
             return False, reason
         try:
             latest = self._anchor.latest()
-        except Exception:
+        except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return False, "anchor unavailable"
         with self._lock:
             if self._store is not None:
@@ -401,14 +401,14 @@ def signature_block(payload: str, key: bytes, key_id: str | None = None) -> dict
 
 
 __all__ = [
-    "ValLedger",
-    "LedgerEntry",
+    "GENESIS",
     "LedgerAnchor",
     "LedgerAnchorError",
+    "LedgerEntry",
     "LedgerKeyError",
+    "ValLedger",
     "checksum",
-    "verify_legacy_checksum",
-    "load_or_create_ledger_key",
     "default_key_path",
-    "GENESIS",
+    "load_or_create_ledger_key",
+    "verify_legacy_checksum",
 ]

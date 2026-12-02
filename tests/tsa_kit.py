@@ -28,7 +28,7 @@ def _skip(reason):
 
 
 try:
-    import asn1crypto.tsp as tsp  # noqa: F401
+    from asn1crypto import tsp
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -44,7 +44,7 @@ elif subprocess.run(["openssl", "ts", "-help"], capture_output=True).returncode 
 def make_tsa_cert(directory, name, *, kind="rsa", eku="critical", not_before=-1, not_after=2):
     """Write <name>.pem / <name>.key. eku: critical | noncritical | none | serverauth. Days relative to now."""
     key = rsa.generate_private_key(65537, 2048) if kind == "rsa" else ec.generate_private_key(ec.SECP256R1())
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     b = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
          .serial_number(x509.random_serial_number())
@@ -68,7 +68,7 @@ def variant_cert(source_pem, key_pem, out_pem, **options):
     tests whether the verifier rejects an unfit certificate. (OpenSSL itself will not sign with one.)"""
     src = x509.load_pem_x509_certificate(source_pem.read_bytes())
     key = serialization.load_pem_private_key(key_pem.read_bytes(), None)
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     b = (x509.CertificateBuilder().subject_name(src.subject).issuer_name(src.issuer).public_key(key.public_key())
          .serial_number(src.serial_number)
          .not_valid_before(now + dt.timedelta(days=options.get("not_before", -1)))
@@ -138,7 +138,7 @@ class Tsa:
         threading.Thread(target=lambda: self.httpd.serve_forever(poll_interval=0.02), daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/tsa"
 
-    def _stamp(self, query: bytes, tsa: "Tsa | None" = None) -> bytes:
+    def _stamp(self, query: bytes, tsa: Tsa | None = None) -> bytes:
         tsa = tsa or self
         q = self.dir / f"{tsa.name}.q"
         q.write_bytes(query)
