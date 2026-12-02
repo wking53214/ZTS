@@ -51,6 +51,7 @@ from .gates import Gate
 from .governor import KineticGovernor
 from .ledger import ValLedger, key_id_for, load_or_create_ledger_key, signature_block
 from .normalizer import StructureNormalizer, tidy
+from .provenance import ProvenanceRecord, check_record
 from .ops import (
     FAIL,
     ProductionConfigError,
@@ -234,11 +235,17 @@ class DeterministicIntegrityTower:
         signature: str | None = None,
         *,
         release: ReleaseRequest | None = None,
+        provenance: ProvenanceRecord | None = None,
     ) -> TowerResult:
         """Filter one payload. No generator, no event loop, no pacing.
 
         `release` carries the identity and release id for the Enforcer path.
         `signature` is the legacy HANDSHAKE token and means nothing to Enforcer.
+        `provenance` is an optional side record (see zts.provenance). When given, the text that
+        would be released must trace to its sources, or it is held before any authority is asked.
+        It is checked against the text after the gates, so a rewrite that removes a recorded
+        claim holds. It is not accepted by `run()`: a generator's text is not known in advance,
+        so a record fixed beforehand could not describe it.
         """
         if self._closing:
             raise TowerClosedError("the tower is closed")
@@ -255,8 +262,13 @@ class DeterministicIntegrityTower:
         result = self.zts.run(intake)
         self._log_sieve(result)
 
+        hold = False
+        if provenance is not None and result.verdict is not Verdict.BREACH:
+            hold = self._check_provenance(result, provenance)
+
         return self._finish(
-            result, signature, attempts=1, budget=0.0, started=started, release=release
+            result, signature, attempts=1, budget=0.0, started=started, release=release,
+            provenance_hold=hold,
         )
 
     # --- asynchronous path --------------------------------------------------
@@ -378,6 +390,20 @@ class DeterministicIntegrityTower:
             f"Rewrite requirements:\n{rules}\n"
         )
 
+    def _check_provenance(self, result: SieveResult, record: ProvenanceRecord) -> bool:
+        """Run the provenance check on the text that would be released. True means hold.
+
+        The ledger entry carries codes and counts only, never payload or quote text.
+        """
+        report = check_record(result.payload_out, record)
+        extra: dict[str, object] = dict(report.ledger_record())
+        if report.holds:
+            extra["reason_code"] = ReleaseReason.PROVENANCE_FAILED
+        self.ledger.log(
+            "PROV", "HELD" if report.holds else "PASS", "provenance check", result.payload_out, **extra
+        )
+        return report.holds
+
     def _log_sieve(self, result: SieveResult) -> None:
         for gate_result in result.gates:
             # The gate, verdict and number of findings. Never the matched text: the
@@ -408,6 +434,7 @@ class DeterministicIntegrityTower:
         started: int,
         release: ReleaseRequest | None = None,
         cancelled: Callable[[], bool] | None = None,
+        provenance_hold: bool = False,
     ) -> TowerResult:
         """Decide release, then record the outcome if a dashboard is attached."""
         with self._idle:
@@ -419,7 +446,9 @@ class DeterministicIntegrityTower:
                 result, budget, attempts, started, reason=ReleaseReason.SHUTTING_DOWN
             )
         try:
-            outcome = self._decide(result, signature, attempts, budget, started, release, cancelled)
+            outcome = self._decide(
+                result, signature, attempts, budget, started, release, cancelled, provenance_hold
+            )
             if self.dashboard is not None:
                 self.dashboard.record(outcome)
             self._observe(outcome)
@@ -540,11 +569,18 @@ class DeterministicIntegrityTower:
         started: int,
         release: ReleaseRequest | None = None,
         cancelled: Callable[[], bool] | None = None,
+        provenance_hold: bool = False,
     ) -> TowerResult:
         if result.verdict is Verdict.BREACH:
             self.ledger.log("TAP", "HELD", "sieve breach: release withheld", result.payload_out)
             return self._held(
                 result, budget, attempts, started, reason=ReleaseReason.SIEVE_BREACH
+            )
+
+        if provenance_hold:
+            # Already recorded in the ledger by _check_provenance. Nothing is put in front of an authority.
+            return self._held(
+                result, budget, attempts, started, reason=ReleaseReason.PROVENANCE_FAILED
             )
 
         if self.require_enforcer and (self.release_gate is None or self.tap is not None):

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The tower can hold a payload whose provenance fails (2026-12-01)
+
+- `DeterministicIntegrityTower.enforce()` takes an optional `provenance=ProvenanceRecord(...)`. When given and the
+  gates did not already breach, the text that would be released is checked against the side record. A failed check
+  withholds the payload as `not_attempted` with the new reason `PROVENANCE_FAILED` (classified as an expected denial
+  and a not-attempted reason). No authority is asked and no grant is spent.
+- The ledger gets one `PROV` entry per check (`PASS` or `HELD`) carrying codes and counts only, never payload or
+  quote text. The default path, with no record, is unchanged and writes no `PROV` entry.
+- `run()` does not accept a record: a generator's text is not known in advance, so a fixed record could not describe it.
+- Tests: `tests/test_provenance_tower.py`, 8 cases. Full suite here: 861 passed, 35 skipped, 1 failed (the same
+  `test_fail_closed.py` case that fails on unmodified main in this sandbox). The existing every-reason-is-classified
+  test needs the Enforcer extra and is skipped here, so `PROVENANCE_FAILED` is asserted directly in the new tests.
+
 ### Inspection, evidence, dispositions and gate corrections (the 9.5 mission, 2026-12-01)
 
 - Gates. G6 never cuts a quoted pronoun (it holds) and skips code spans. G5 removes a phrase only where the
