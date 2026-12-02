@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Provenance check: claims must trace to words in a source file (2026-12-01)
+
+- New module `zts.provenance`, outside the gate array, so the seven gates and their tests are unchanged.
+  Given a payload and a side record (claim, source file, quote, optional SHA-256 per entry), it proves the
+  quote is in the file, the file matches its fingerprint, every number in the claim is in the quote, and the
+  recorded claim is in the payload. Ported from Resume_OS `excerpts.py`.
+- Detect only; it never edits text. Fails closed: a missing, oversize, changed or unreadable source, a path
+  that leaves the source folder (including by symlink), or any internal error holds the payload. An uncited
+  sentence is advisory by default and holds under `strict=True`.
+- Not wired into the tower, the release hold or the ledger yet. `ProvenanceReport.ledger_record()` returns
+  codes and counts only (no payload or quote text) for that follow-up. Resume_OS's word-overlap meaning-drift
+  test was left out as too crude for general text.
+- Tests: `tests/test_provenance.py`, 24 cases. Full suite here: 853 passed, 35 skipped (extras not installed),
+  1 failed: `test_fail_closed.py::...dash_o_too`, which fails the same way on unmodified main in this sandbox.
+  mypy reports nothing for the new file.
+
 ### ZTS pins CNS v4.4.0 (P22, 2026-12-01)
 
 - The CNS pin moves from v4.3.0 (`3f033c3`) to v4.4.0 (`3c33217`) in `pyproject.toml` (both the `cns` and
