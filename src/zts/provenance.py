@@ -90,6 +90,16 @@ class SourceEntry:
 
 
 @dataclass(frozen=True)
+class ProvenanceRecord:
+    """What a caller hands the tower: the side record and how strictly to read it."""
+
+    entries: tuple[SourceEntry, ...]
+    source_dir: Path
+    strict: bool = False
+    require_fingerprint: bool = False
+
+
+@dataclass(frozen=True)
 class ProvenanceProblem:
     code: str
     detail: str
@@ -246,14 +256,27 @@ def check_provenance(
         )
 
 
+def check_record(text: str, record: ProvenanceRecord) -> ProvenanceReport:
+    """`check_provenance` for a `ProvenanceRecord`."""
+    return check_provenance(
+        text,
+        list(record.entries),
+        record.source_dir,
+        strict=record.strict,
+        require_fingerprint=record.require_fingerprint,
+    )
+
+
 __all__ = [
     "BLOCKING",
     "MAX_SOURCE_BYTES",
     "MIN_PIECE",
     "ProvenanceProblem",
+    "ProvenanceRecord",
     "ProvenanceReport",
     "SourceEntry",
     "check_provenance",
+    "check_record",
     "numbers_not_in_quote",
     "quote_pieces",
 ]

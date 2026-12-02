@@ -49,6 +49,7 @@ release" step that a later edit could separate.
 | `enforce()` | `_finish` -> `_decide` |
 | `run()` and its rewrite/retry loop | the same `_finish`, once, for the final result only |
 | Sieve breach | `not_attempted` before the gate is reached (`SIEVE_BREACH`) |
+| Provenance check fails (only when `enforce(..., provenance=...)` is given) | `not_attempted` before the gate is reached (`PROVENANCE_FAILED`); `run()` does not accept a record |
 | No release authority configured | `not_attempted` (`RELEASE_NOT_CONFIGURED`) |
 | Exception anywhere in the gate | converted to a denial or a `delivery_unknown` outcome; never a release |
 | Exception raised by the delivery callback | `delivery_unknown`, output withheld |
@@ -181,7 +182,7 @@ when the grant may or may not have been consumed; treat it as spent).
 `ENVELOPE_INVALID`, `RELEASE_ID_MISSING`, `RELEASE_SCOPE_MISSING`,
 `RELEASE_REQUEST_MISSING`, `PROOF_PROVIDER_ERROR`, `ARTIFACT_CHANGED`,
 `LEDGER_UNAVAILABLE`, `RELEASE_ACTION_FAILED`, `RELEASE_NOT_CONFIGURED`,
-`SIEVE_BREACH`, `DELIVERY_UNCONFIRMED`, `RELEASE_CANCELLED`, `SHUTTING_DOWN`, `ENFORCER_TIMEOUT`,
+`SIEVE_BREACH`, `PROVENANCE_FAILED`, `DELIVERY_UNCONFIRMED`, `RELEASE_CANCELLED`, `SHUTTING_DOWN`, `ENFORCER_TIMEOUT`,
 `PROOF_PROVIDER_TIMEOUT`, `POLICY_CHANGED`, `PRODUCTION_INVARIANT_VIOLATED`).
 
 `TowerResult.authorization` is evidence of a decision (digests, ids, codes,

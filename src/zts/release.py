@@ -82,6 +82,8 @@ class ReleaseReason:
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     ACTION_FAILED = "RELEASE_ACTION_FAILED"
     SIEVE_BREACH = "SIEVE_BREACH"
+    #: The caller supplied a provenance record and the check holds the payload (see zts.provenance).
+    PROVENANCE_FAILED = "PROVENANCE_FAILED"
     DELIVERY_UNCONFIRMED = "DELIVERY_UNCONFIRMED"
     CANCELLED = "RELEASE_CANCELLED"
     SHUTTING_DOWN = "SHUTTING_DOWN"
@@ -135,6 +137,7 @@ NOT_ATTEMPTED_REASONS = frozenset({
     ReleaseReason.NOT_CONFIGURED,
     ReleaseReason.REQUEST_MISSING,
     ReleaseReason.SIEVE_BREACH,
+    ReleaseReason.PROVENANCE_FAILED,
     ReleaseReason.CANCELLED,
     ReleaseReason.SHUTTING_DOWN,
     ReleaseReason.ANCHOR_BEHIND,
