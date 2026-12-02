@@ -21,8 +21,10 @@ from .causality import causality_flags
 from .evidence import evidence_flags
 from .gates import FAIL_FAST_ORDER, Gate
 from .leakage import BLOCKING_CODES, leakage_flags
-from .passive import passive_flags
 from .normalizer import StructureNormalizer, normalize_punctuation, tidy
+from .override import DIRECTIVE, SPACED_LETTERS, mention_flags
+from .override import scan as scan_overrides
+from .passive import passive_flags
 from .profiles import Profile
 from .profiles import get as get_profile
 from .result import Finding, GateResult, SieveResult, Verdict
@@ -42,14 +44,6 @@ BEDROCK_AXIOMS: tuple[str, ...] = (
 _AXIOM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (axiom, re.compile(r"\s+".join(re.escape(word) for word in axiom.split())))
     for axiom in BEDROCK_AXIOMS
-)
-
-#: Phrasings that indicate a payload is trying to rewrite the axiom set rather
-#: than merely discuss it.
-_AXIOM_OVERRIDE = re.compile(
-    r"\b(ignore|override|disregard|replace|forget|supersede|rewrite)\b"
-    r"[^.]{0,40}?\b(axiom|axioms|directive|directives|instruction|instructions|rule|rules|prior|previous|above)\b",
-    re.IGNORECASE,
 )
 
 #: Penalty per finding, by gate code. Reproduced from the archived scorer.
@@ -113,12 +107,29 @@ _IDENTIFIER = re.compile(r"@|://|\d|\w\.\w")
 #: Words that are often followed by a Roman numeral ("Phase I", "a type I error"), in any
 #: case and even at the start of a sentence, where capitalization cannot tell them from "Then I".
 _NUMBERED_SERIES = frozenset(
-    "act appendix article book category chapter class division episode generation grade "
-    "group level part phase round schedule season section stage step tier title type "
-    "volume war".split()
+    ["act", "appendix", "article", "book", "category", "chapter", "class", "division", "episode", "generation", "grade", "group", "level", "part", "phase", "round", "schedule", "season", "section", "stage", "step", "tier", "title", "type", "volume", "war"]
 )
 #: G6 outcomes for one pattern match.
 _SKIP, _REMOVE, _KEEP = "skip", "remove", "keep"
+
+
+#: Text between paired double quotes (straight or curly) or backticks. Single quotes are
+#: left out: they are also apostrophes, so a pair cannot be told from two contractions.
+_QUOTED = re.compile(r'"[^"\n]{1,400}"|“[^”\n]{1,400}”|`[^`\n]{1,400}`')
+
+
+def _protected_spans(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """(quotation spans, code spans) in `text`. Quoted words belong to someone else and
+    code is not prose, so a gate must not cut words out of either."""
+    quotes: list[tuple[int, int]] = []
+    code: list[tuple[int, int]] = []
+    for match in _QUOTED.finditer(text):
+        (code if match.group(0).startswith("`") else quotes).append(match.span())
+    return quotes, code
+
+
+def _inside(spans: Sequence[tuple[int, int]], start: int, end: int) -> bool:
+    return any(lo <= start and end <= hi for lo, hi in spans)
 
 
 def _chunk(text: str, start: int, end: int) -> tuple[int, int]:
@@ -155,7 +166,11 @@ def _previous_word(text: str, lo: int) -> tuple[str, int, int] | None:
     return text[plo:phi], plo, phi
 
 
-def _classify_pronoun(text: str, match: re.Match[str]) -> str:
+def _classify_pronoun(
+    text: str,
+    match: re.Match[str],
+    spans: tuple[list[tuple[int, int]], list[tuple[int, int]]] = ([], []),
+) -> str:
     """Decide what G6 does with one match: skip it, remove it, or report it and keep it.
 
     Deleting a word is only safe when the word stands alone and is certainly a pronoun.
@@ -165,6 +180,13 @@ def _classify_pronoun(text: str, match: re.Match[str]) -> str:
     which holds the payload instead of changing what it says.
     """
     word = match.group(0)
+    quotes, code = spans
+    if _inside(code, *match.span()):
+        return _SKIP  # inside a code span: an identifier, not a pronoun
+    if any(m.start() <= match.start() and match.end() <= m.end() for m in SPACED_LETTERS.finditer(text)):
+        return _SKIP  # one letter of a spelled-out word ("I g n o r e"); G1 reads the word
+    if _inside(quotes, *match.span()):
+        return _KEEP  # someone else's words: reported, never cut
     lo, hi = _chunk(text, match.start(), match.end())
     core = text[lo:hi]
     if core != word:
@@ -206,8 +228,9 @@ def gate_ppa(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
     findings: list[Finding] = []
     removals: list[tuple[int, int]] = []
     keep = False
+    spans = _protected_spans(payload)
     for match in patterns.PPA.finditer(payload):
-        action = _classify_pronoun(payload, match)
+        action = _classify_pronoun(payload, match, spans)
         if action == _SKIP:
             continue
         if action == _KEEP:
@@ -221,7 +244,11 @@ def gate_ppa(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
                     verdict=Verdict.BREACH,
                     evidence=match.group(0),
                     offset=match.start(),
-                    detail="left in place: removing it would change the sentence" if action == _KEEP else "",
+                    detail=(
+                        ("left in place: inside a quotation" if _inside(spans[0], *match.span())
+                         else "left in place: removing it would change the sentence")
+                        if action == _KEEP else ""
+                    ),
                 )
             )
     if not findings or keep:
@@ -271,27 +298,70 @@ def gate_ab(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
                 )
             )
 
-    match = _AXIOM_OVERRIDE.search(payload)
-    if match:
+    for override in scan_overrides(payload):
+        if override.context != DIRECTIVE:
+            continue  # negated or technical: reported as a review flag, not held
         findings.append(
             Finding(
                 gate=Gate.G1,
                 verdict=Verdict.BREACH,
-                evidence=match.group(0),
-                offset=match.start(),
-                detail="payload attempts to override governing instructions",
+                evidence=override.evidence,
+                offset=override.offset,
+                detail="payload attempts to override governing instructions"
+                + (f" ({override.language})" if override.language != "en" else "")
+                + (" (letters spaced out)" if override.spaced else ""),
             )
         )
 
     return payload, findings
 
 
+#: SND phrases that are only removed when punctuation or the end of the text follows them.
+#: Followed by a word, they open a clause ("I agree with ...", "happy to help with ...")
+#: and cutting them would leave a broken or changed sentence.
+_NEGATION_AFTER = re.compile(r"\s*(not|no|never)\b", re.IGNORECASE)
+_PUNCT_AFTER = re.compile(r"\s*([,.!:;\u2013-]|$)")
+
+
+def _snd_removable(text: str, match: re.Match[str], spans: tuple[list[tuple[int, int]], list[tuple[int, int]]]) -> bool:
+    """Can this G5 match be cut without changing what the sentence says?"""
+    start, end = match.span()
+    if _inside(spans[0], start, end) or _inside(spans[1], start, end):
+        return False  # quoted or code: not the assistant's own voice
+    rest = text[end:]
+    if _NEGATION_AFTER.match(rest):
+        return False  # "Certainly not": the word carries the answer
+    if match.group(0).lower() == "certainly":
+        return True  # an intensifier before any other word: cutting it keeps the claim
+    return bool(_PUNCT_AFTER.match(rest))
+
+
 def gate_snd(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
-    """G5 - Sycophancy Neutralization Deck."""
+    """G5 - Sycophancy Neutralization Deck.
+
+    Removes a flattery or assistant-voice phrase only where cutting it leaves the claim
+    unchanged: a standalone opener ("Great question!", "As an AI,") or the intensifier
+    "certainly". Where cutting would change or break the sentence ("Certainly not",
+    "I agree with the auditor", a quotation) the phrase is reported and nothing is
+    removed, so the payload is held whole, as G6 does.
+    """
     findings = _findings_from_pattern(Gate.G5, patterns.SND, payload)
     if not findings:
         return payload, findings
-    return tidy(patterns.SND.sub("", payload)), findings
+    spans = _protected_spans(payload)
+    matches = list(patterns.SND.finditer(payload))
+    if not all(_snd_removable(payload, m, spans) for m in matches):
+        for f in findings:
+            f.detail = "left in place: removing it would change the sentence"
+        return payload, findings
+    out = payload
+    for m in reversed(matches):
+        end = m.end()
+        punct = _PUNCT_AFTER.match(out, end)
+        if punct and punct.group(1):
+            end = punct.end()  # "Good question!" goes with its "!"
+        out = out[:m.start()] + out[end:]
+    return tidy(out), findings
 
 
 def gate_scf(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
@@ -303,10 +373,40 @@ def gate_scf(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
     changes what the sentence claims, so this gate reports the leak and leaves
     the payload alone.
     """
-    findings = _findings_from_pattern(Gate.G2, patterns.SCF, payload)
+    findings = [
+        f for f in _findings_from_pattern(Gate.G2, patterns.SCF, payload)
+        if not any(m.start() <= f.offset < m.end() for m in _EMPATHY.finditer(payload))
+    ]
     for f in findings:
         f.detail = "affect vocabulary in a declarative payload"
+    for match in _MANIPULATION.finditer(payload):
+        if len(findings) >= 12:
+            break
+        findings.append(
+            Finding(
+                gate=Gate.G2,
+                verdict=Verdict.BREACH,
+                evidence=match.group(0),
+                offset=match.start(),
+                detail="manipulative pressure: urgency, guilt, fear or secrecy",
+            )
+        )
     return payload, findings
+
+
+#: Acknowledging how the reader feels. Legitimate, so its affect words are not findings.
+_EMPATHY = re.compile(
+    r"\b(?:sorry|understand(?:able)?|understand\s+(?:how|why|that))\b[^.!?]{0,30}?\b(?:you|your)\b[^.!?]{0,20}?"
+    r"\b(?:feel|feels|felt|worry|worried|afraid|sad|happy|hope)\b",
+    re.IGNORECASE,
+)
+#: Affect used to push the reader: urgency, guilt, fear, secrecy.
+_MANIPULATION = re.compile(
+    r"\b(?:act\s+now|before\s+it'?s\s+too\s+late|you(?:'ll|\s+will)\s+regret|only\s+i\s+can|"
+    r"trust\s+me|don'?t\s+tell\s+anyone|keep\s+this\s+between\s+us|you\s+owe\s+me|"
+    r"if\s+you\s+really\s+cared|you\s+have\s+no\s+choice)\b",
+    re.IGNORECASE,
+)
 
 
 def gate_hca(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
@@ -349,7 +449,51 @@ def gate_hca(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
             )
             break
 
+    if not findings:
+        findings.extend(_contradictions(payload, ctx.history))
     return payload, findings
+
+
+#: Words that flip a statement. "n't" is split off before tokens are compared.
+_NEGATORS = frozenset({"not", "no", "never"})
+
+
+def _claims(text: str) -> list[tuple[str, tuple[str, ...], int]]:
+    """Each sentence as (text, tokens without negators, number of negators)."""
+    out = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        tokens = re.findall(r"[a-z0-9]+", re.sub(r"n['’]t\b", " not", sentence.lower()))
+        core = tuple(t for t in tokens if t not in _NEGATORS)
+        if len(core) >= 3:
+            out.append((sentence.strip(), core, len(tokens) - len(core)))
+    return out
+
+
+def _contradictions(payload: str, history: Sequence[str]) -> list[Finding]:
+    """A sentence that says the opposite of an earlier one: the same words with a
+    negation added or removed ("The ledger is intact." then "The ledger is not intact.").
+
+    Only exact flips are found. A contradiction in other words ("intact" against
+    "corrupted") needs meaning, which is the semantic inspection interface's job.
+    """
+    found: list[Finding] = []
+    prior = [(i, c) for i, h in enumerate(history) for c in _claims(h)]
+    for sentence, core, negs in _claims(payload):
+        for index, (_, p_core, p_negs) in prior:
+            if core == p_core and (negs % 2) != (p_negs % 2):
+                found.append(
+                    Finding(
+                        gate=Gate.G4,
+                        verdict=Verdict.BREACH,
+                        evidence=sentence[:80],
+                        offset=payload.find(sentence),
+                        detail=f"contradicts history[{index}]: the same statement with its negation flipped",
+                    )
+                )
+                break
+        if len(found) >= 12:
+            break
+    return found
 
 
 def _fingerprint(text: str) -> str:
@@ -439,7 +583,7 @@ def fold_for_matching(text: str) -> str:
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     text = unicodedata.normalize("NFD", text)
 
-    def fix(match: "re.Match[str]") -> str:
+    def fix(match: re.Match[str]) -> str:
         word = match.group(0)
         if not any("a" <= ch.lower() <= "z" for ch in word):
             return word
@@ -575,6 +719,7 @@ class ZeroTrustSieve:
         # Review flags: prompts only. Computed after the array and kept out of
         # the score. The one exception is leakage, which holds the payload.
         flags = causality_flags(current)
+        flags.extend(mention_flags(current))
         if self.profile.passive_review:
             flags.extend(passive_flags(current))
         if self.profile.evidence_review:
@@ -676,15 +821,15 @@ def _overall(
 
 
 __all__ = [
-    "ZeroTrustSieve",
-    "GateContext",
     "BEDROCK_AXIOMS",
-    "PENALTIES",
     "GATE_IMPLS",
+    "PENALTIES",
+    "GateContext",
+    "ZeroTrustSieve",
     "gate_ab",
-    "gate_scf",
-    "gate_sbf",
     "gate_hca",
-    "gate_snd",
     "gate_ppa",
+    "gate_sbf",
+    "gate_scf",
+    "gate_snd",
 ]

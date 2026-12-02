@@ -131,7 +131,8 @@ class TestStandalonePronounsStillRemoved:
     def test_pronoun_inside_quotes_or_brackets_is_still_standalone(self, ctx):
         out, findings = gate_ppa('"We shipped it" (my note).', ctx)
         assert [f.evidence for f in findings] == ["We", "my"]
-        assert "We" not in out and "my" not in out
+        # Stage 2 of the 9.5 mission: a quoted pronoun is never cut, so the payload is held whole.
+        assert out == '"We shipped it" (my note).'
 
     def test_pronoun_hyphen_joined_to_prose_is_held_not_skipped(self, ctx):
         # Joining a pronoun to ordinary words must not hide it from G6.
