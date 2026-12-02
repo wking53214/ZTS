@@ -21,27 +21,16 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from cleanup_kit import closed_after_test
-from cryptography.hazmat.primitives import serialization
-from issuer_kit import (  # skips this module without cryptography
-    IssuerKey,
-    StatusService,
-    sign_grant,
-    trust_doc,
-)
+from issuer_kit import IssuerKey, StatusService, sign_grant, trust_doc  # skips this module without cryptography
+from cryptography.hazmat.primitives import serialization  # noqa: I001
 from pg_kit import cluster  # noqa: F401  (session fixture)
 from release_kit import SCOPE, TEXT, enforcer, make_identity
 from tsa_kit import Tsa
-
-from zts import (
-    DeterministicIntegrityTower,
-    EnforcerReleaseGate,
-    KineticGovernor,
-    ReleaseRequest,
-)
+from zts import DeterministicIntegrityTower, EnforcerReleaseGate, KineticGovernor, ReleaseRequest
 from zts.anchor_tsa import Rfc3161Anchor
 from zts.cns import CNSDock
 from zts.ledger import ValLedger
@@ -55,12 +44,12 @@ GUIDE = Path(__file__).resolve().parents[1] / "docs" / "DEPLOYMENT.md"
 
 
 def now():
-    return datetime.now(UTC)
+    return datetime.now(timezone.utc)
 
 
 def unfinished_releases(ledger):
     """The helper the guide shows, taken from the guide itself so the two cannot drift."""
-    code = re.search(r"```python\n# verified-function\n(.*?)```", GUIDE.read_text(encoding="utf-8"), re.DOTALL).group(1)
+    code = re.search(r"```python\n# verified-function\n(.*?)```", GUIDE.read_text(encoding="utf-8"), re.S).group(1)
     scope: dict = {}
     exec(compile(code, "<guide>", "exec"), scope)  # noqa: S102
     return scope["unfinished_releases"](ledger)
