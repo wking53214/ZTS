@@ -28,15 +28,15 @@ ARTIFACT = "The deployment finished. It is guaranteed to never fail again."
 
 
 def finding(**kw) -> InspectionFinding:
-    base = dict(
-        category=Category.UNSUPPORTED_CERTAINTY,
-        severity=Severity.WARNING,
-        basis=Basis.DETECTED,
-        evidence="guaranteed to never fail",
-        confidence=0.8,
-        span=(31, 55),
-        provenance="stand-in/1",
-    )
+    base = {
+        "category": Category.UNSUPPORTED_CERTAINTY,
+        "severity": Severity.WARNING,
+        "basis": Basis.DETECTED,
+        "evidence": "guaranteed to never fail",
+        "confidence": 0.8,
+        "span": (31, 55),
+        "provenance": "stand-in/1",
+    }
     base.update(kw)
     return InspectionFinding(**base)
 
@@ -140,14 +140,14 @@ def test_a_span_past_the_artifact_is_malformed() -> None:
 @pytest.mark.parametrize(
     "kw",
     [
-        dict(confidence=1.5),
-        dict(confidence=float("nan")),
-        dict(confidence=True),
-        dict(span=(5, 2)),
-        dict(span=(-1, 2)),
-        dict(evidence="", basis=Basis.DETECTED),
-        dict(category="unsupported_claim"),
-        dict(severity="high"),
+        {"confidence": 1.5},
+        {"confidence": float("nan")},
+        {"confidence": True},
+        {"span": (5, 2)},
+        {"span": (-1, 2)},
+        {"evidence": "", "basis": Basis.DETECTED},
+        {"category": "unsupported_claim"},
+        {"severity": "high"},
     ],
 )
 def test_invalid_findings_cannot_be_built(kw) -> None:
