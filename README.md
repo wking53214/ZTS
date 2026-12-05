@@ -393,6 +393,8 @@ zts scrub --strict "..." || echo "breached" # exit 1 on breach, for CI
 | G6 | PPA | Pronominal Purge Array | syntactic | strip; hold a quoted pronoun or when a cut would change meaning |
 | G7 | TAP | The Architect's Protocol | manual | hold or release |
 
+G4 compares a payload with earlier attempts, and only `tower.run()` supplies them (the attempts of that one rewrite loop), or a caller who passes `history` to `ZeroTrustSieve.run`. On `enforce()`, `audit()`, `scrub()` and the CLI there is no history, so G4 cannot fire there: the same text checked twice is clean both times.
+
 Execution order is `G6 → G3 → G1 → G5 → G2 → G4`, sorted by cost. `G7` is the
 capstone. The tower has no default release authority and holds everything until
 one is configured. Production uses the Enforcer gate; the legacy `AUTO`,
@@ -407,6 +409,8 @@ one is configured. Production uses the Enforcer gate; the legacy `AUTO`,
 | `ops` | 90 | all | – |
 | `exec` | 85 | G1 G3 G5 G6 | G2 G4 |
 | `legal` | 97 | all | – |
+
+G4 is listed as enforced on `ops` and `legal`, but it only blocks where it has history (see the note under the gate table).
 
 An advisory gate still records its findings. A profile that declines to block
 on something still tells you about it.
