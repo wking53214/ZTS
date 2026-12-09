@@ -6,6 +6,8 @@ output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cos
 that a cheap syntactic check rejects a payload before an expensive semantic one has to
 look at it.
 
+Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [What this is](#what-this-is).
+
 ## Role Within ≡TACK
 
 - **What it is.** A filter and release gate for language-model output: seven gates (G1 to G7), then a held release that needs an external grant.
@@ -535,6 +537,14 @@ and receiving side are **fixtures** (`tests/issuer_kit.py`, `tests/tsa_kit.py`, 
 issuer encoder shares no code with `zts.trust`, the TSA is OpenSSL, the replay tests use a real PostgreSQL
 server. They prove the code against independent implementations. They prove nothing about a real issuer,
 authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](docs/RELEASE_BOUNDARY.md#tests).
+
+## Examples, CI and changelog
+
+`examples/` holds five folders, each with its own README: `identity_provider` (signing the identity ZTS checks), `isolation` (a separate release service on its own account), `release_service` (the small process that holds the tower, keys, ledger and delivery credentials), `receipt_receiver` (an off-box receipt receiver on AWS S3 with Object Lock) and `trust_root_repo` (a private repository for the trust root, with a two-person review). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so nothing skips), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). CI results were not read for this README.
+
+---
 
 ## What this is
 

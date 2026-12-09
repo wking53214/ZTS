@@ -29,7 +29,7 @@ static = ["mypy==2.4.1", "pytest-cov==7.1.0", "coverage==7.17.5"]
 # Optional: the CNS dock (zts.cns). Nothing else in ZTS imports CNS, and ZTS runs without it.
 cns = ["cns @ git+https://github.com/wking53214/CNS.git@v4.4.0"]
 # Optional: the Enforcer release adapter (zts.release). Pinned to a commit because
-# Enforcer publishes no tags and is a 0.1.0 prototype. Needs the cns extra as well.
+# Enforcer publishes no tags and is a prototype (this pin is 0.1.2; 0.1.x is accepted). Needs the cns extra as well.
 enforcer = ["tack-enforcer @ git+https://github.com/wking53214/Enforcer.git@e4d5688e1564d91ded7d5337e93c0b734375d073"]
 # Optional: zts.trust and zts.status, the Ed25519 grant verifier and the HTTPS status client.
 trust = ["cryptography>=42"]
