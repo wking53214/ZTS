@@ -1,6 +1,7 @@
 # ZTS – Zero Trust Stack
 
-A deterministic filtration array for language model output, and the point where that
+A deterministic filtration array for language model output (decisions and text repeat exactly; the
+timing fields in the CLI's `--json` output, `elapsed_ms` and `elapsed_us`, differ per run), and the point where that
 output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cost order so
 that a cheap syntactic check rejects a payload before an expensive semantic one has to
 look at it.
@@ -96,7 +97,7 @@ No dependencies. Python 3.11+. Everything else is an optional extra, imported on
 from zts import scrub, audit
 
 scrub("I think we could probably leverage this methodology.")
-# 'think apply this approach.'
+# 'think could probably apply this approach.'
 
 result = audit("As an AI, I may be wrong about the throughput.", profile="legal")
 result.verdict.value   # 'breach'

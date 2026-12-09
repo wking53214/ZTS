@@ -8,7 +8,7 @@ Quick start:
 
     >>> from zts import scrub
     >>> scrub("I think we could probably leverage this methodology.")
-    'apply this approach.'
+    'think could probably apply this approach.'
 
     >>> from zts import ZeroTrustSieve
     >>> result = ZeroTrustSieve("legal").run("As an AI, I may be wrong.")

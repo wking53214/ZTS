@@ -13,7 +13,7 @@ never touches any of them. It only asks the service to release something.
 
 **Status: the files here are tested (`tests/test_isolation_example.py` builds the layout and runs the check as two real accounts,
 and breaks the layout six ways to prove each break is caught). The unit has never been started under a real systemd, and the
-release service program itself does not exist yet (below).**
+release service program is in `../release_service/` (below), tested separately.**
 
 ## What is here
 
