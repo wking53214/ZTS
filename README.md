@@ -1,9 +1,12 @@
 # ZTS – Zero Trust Stack
 
-A deterministic filtration array for language model output, and the point where that
+A deterministic filtration array for language model output (decisions and text repeat exactly; the
+timing fields in the CLI's `--json` output, `elapsed_ms` and `elapsed_us`, differ per run), and the point where that
 output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cost order so
 that a cheap syntactic check rejects a payload before an expensive semantic one has to
 look at it.
+
+Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [What this is](#what-this-is).
 
 ## Role Within ≡TACK
 
@@ -96,7 +99,7 @@ No dependencies. Python 3.11+. Everything else is an optional extra, imported on
 from zts import scrub, audit
 
 scrub("I think we could probably leverage this methodology.")
-# 'think apply this approach.'
+# 'think could probably apply this approach.'
 
 result = audit("As an AI, I may be wrong about the throughput.", profile="legal")
 result.verdict.value   # 'breach'
@@ -512,10 +515,12 @@ Numbers above are from one run on one machine. Run `zts bench` for yours.
 ## Tests
 
 ```bash
-pytest   # 368 pass, 33 skip with only the dev extra installed (it supplies pytest)
-pytest   # 1344 pass with every extra, a PostgreSQL server and openssl, on the pinned Enforcer 0.1.2
-pytest   # 1304 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
+pytest   # 1012 pass, 39 skip with only the dev extra installed (it supplies pytest)
+pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the pinned Enforcer 0.1.2
+pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
 ```
+
+The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. The dated paragraph below records the earlier runs and is kept as history.
 
 EXECUTED 2026-11-18 at `70aa19b`, Python 3.13, each run in its own fresh environment, the way the CI file runs them. `test` job (dev extra only): 368 passed, 33 skipped. `cns` job: 389 passed, 32 skipped. `enforcer` job: 765 passed, 22 skipped. `production-stack` job (every extra, PostgreSQL 16 binaries, OpenSSL, every require flag): 1,344 passed, none skipped. The same full run with CNS `v4.1.0` in place of `v4.0.0`, the pin then: 1,344 passed. With CNS `v3.0.0`, as the `cns-3` job runs it: 1,343 passed, 1 skipped. With Enforcer 0.1.0 in place of the pinned 0.1.2: 1,304 passed, 40 skipped.
 
@@ -532,6 +537,14 @@ and receiving side are **fixtures** (`tests/issuer_kit.py`, `tests/tsa_kit.py`, 
 issuer encoder shares no code with `zts.trust`, the TSA is OpenSSL, the replay tests use a real PostgreSQL
 server. They prove the code against independent implementations. They prove nothing about a real issuer,
 authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](docs/RELEASE_BOUNDARY.md#tests).
+
+## Examples, CI and changelog
+
+`examples/` holds five folders, each with its own README: `identity_provider` (signing the identity ZTS checks), `isolation` (a separate release service on its own account), `release_service` (the small process that holds the tower, keys, ledger and delivery credentials), `receipt_receiver` (an off-box receipt receiver on AWS S3 with Object Lock) and `trust_root_repo` (a private repository for the trust root, with a two-person review). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so nothing skips), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). CI results were not read for this README.
+
+---
 
 ## What this is
 
