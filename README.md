@@ -520,7 +520,10 @@ pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the p
 pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
 ```
 
-The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. The dated paragraph below records the earlier runs and is kept as history.
+The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. Status of the two PostgreSQL counts, as of 2026-12-10 at `001145a` (the tests directory is unchanged since `6d6122d`):
+
+- 2022 with every extra, PostgreSQL and openssl, Enforcer 0.1.2: re-run here on 2026-12-10, Python 3.13, as root, every require flag set: 2022 passed, none skipped. CI runs the same 2022 tests in the `production-stack` job (3.11, 3.12 and 3.13; run 48423359067 at `001145a` on 2026-12-09, success), but as an unprivileged user: 2011 passed, 11 skipped, the 11 being tests that need root and the nobody account. So CI proves 2011 passes and the 11 root-only tests are covered by the local run only.
+- 1982 passed, 40 skipped on Enforcer 0.1.0: no CI job installs Enforcer 0.1.0, so nothing in CI proves it. It was re-run here on 2026-12-10 (Python 3.13, as root, PostgreSQL 16, Enforcer commit `3ff6a56`, the last 0.1.0 commit before 0.1.1): 1982 passed, 40 skipped. It was not re-run in CI. The dated paragraph below records the earlier runs and is kept as history.
 
 EXECUTED 2026-11-18 at `70aa19b`, Python 3.13, each run in its own fresh environment, the way the CI file runs them. `test` job (dev extra only): 368 passed, 33 skipped. `cns` job: 389 passed, 32 skipped. `enforcer` job: 765 passed, 22 skipped. `production-stack` job (every extra, PostgreSQL 16 binaries, OpenSSL, every require flag): 1,344 passed, none skipped. The same full run with CNS `v4.1.0` in place of `v4.0.0`, the pin then: 1,344 passed. With CNS `v3.0.0`, as the `cns-3` job runs it: 1,343 passed, 1 skipped. With Enforcer 0.1.0 in place of the pinned 0.1.2: 1,304 passed, 40 skipped.
 
