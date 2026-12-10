@@ -515,13 +515,14 @@ Numbers above are from one run on one machine. Run `zts bench` for yours.
 ## Tests
 
 ```bash
-pytest   # 1012 pass, 39 skip with only the dev extra installed (it supplies pytest)
+pytest   # 1004 pass, 47 skip with only the dev extra installed (it supplies pytest); the CI `test` job, see below
 pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the pinned Enforcer 0.1.2
 pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
 ```
 
 The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. Status of the two PostgreSQL counts, as of 2026-12-10 at `001145a` (the tests directory is unchanged since `6d6122d`):
 
+- Dev extra only: CI's `test` job on main (run 48590555306 at `cf80f1b`, 2026-12-10, success) reports 1004 passed, 47 skipped on Python 3.11, 3.12 and 3.13. The 1012 passed, 39 skipped this section showed before was a local run at `6d6122d` on 2026-12-09 and is superseded by the CI figures; the tests directory has not changed between `6d6122d` and `cf80f1b`, and the 8-test difference was not investigated.
 - 2022 with every extra, PostgreSQL and openssl, Enforcer 0.1.2: re-run here on 2026-12-10, Python 3.13, as root, every require flag set: 2022 passed, none skipped. CI runs the same 2022 tests in the `production-stack` job (3.11, 3.12 and 3.13; run 48423359067 at `001145a` on 2026-12-09, success), but as an unprivileged user: 2011 passed, 11 skipped, the 11 being tests that need root and the nobody account. So CI proves 2011 passes and the 11 root-only tests are covered by the local run only.
 - 1982 passed, 40 skipped on Enforcer 0.1.0: no CI job installs Enforcer 0.1.0, so nothing in CI proves it. It was re-run here on 2026-12-10 (Python 3.13, as root, PostgreSQL 16, Enforcer commit `3ff6a56`, the last 0.1.0 commit before 0.1.1): 1982 passed, 40 skipped. It was not re-run in CI. The dated paragraph below records the earlier runs and is kept as history.
 
