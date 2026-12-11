@@ -10,11 +10,11 @@ Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not
 
 ## Role Within ≡TACK
 
-- **What it is.** A filter and release gate for language-model output: seven gates (G1 to G7), then a held release that needs an external grant.
+- **What it is.** A filter and release gate for language-model output: six filter gates (G1 to G6), then G7, a held release that needs an external grant.
 - **Authority matrix.** Evaluation (G1 to G6, lexical and syntactic filters), enforcement at its own G7 boundary (by calling Enforcer, which binds the grant to the exact release, checks that it is current and consumes it), and evidence generation (a durable hash-chained ledger). Authentication, in part: Enforcer has no verifier of its own, so the signature checks run in adapters that this repository ships and the deployer configures (`zts.trust.Ed25519GrantVerifier` for grants, `zts.status.HttpStatusRevalidator` for signed status answers, and `zts.identity.Ed25519IdentityVerifier` as an optional identity hook), against keys the deployer pins. It also ships the shared replay store (`zts.replay_postgres.PostgresReplayStore`). It does not issue grants or own the trust root, and with no identity hook configured it does not authenticate the caller (it binds the release to the caller's CNS identity digest).
 - **Does not own.** Grants and trust roots (the issuer and Enforcer), identity, the truth or safety of output, and any code path that calls the delivery callback directly.
 - **Depends on.** Optional extras: CNS, Enforcer, PostgreSQL for replay protection, and OpenSSL's `ts` command for timestamping (see "Install").
-- **Depended on by.** UNKNOWN (not inspected here).
+- **Depended on by.** None found: no repository among local clones of the ≡TACK repositories imports `zts` or pins ZTS (searched 2026-12-10). CNS and Enforcer name ZTS as a user of theirs; those are ZTS-to-them edges.
 - **Verified versus declared.** Verified against fixtures: the issuer, status service, timestamp authority and receiver in the tests are fixtures. Nothing is observed about a real deployment (see "Guarantees NOT provided").
 - **Fail behavior.** Closed by default: a payload is HELD at G7 until something outside authorizes that exact release. Legacy AUTO mode releases without authorization and cannot be combined with `require_enforcer=True` or `production=True`. The library runs in your process, so code in that process can bypass it.
 
@@ -185,7 +185,7 @@ from zts import DeterministicIntegrityTower
 tower = DeterministicIntegrityTower("ops")
 result = asyncio.run(tower.run("Summarize last night's incident.", my_llm_call))
 result.output          # '' : no release authority is configured, so nothing is released
-result.release_outcome # 'not_attempted': nothing reached an authority (this comment said 'held')
+result.release_outcome # 'not_attempted': nothing reached an authority
 result.reason_code     # 'RELEASE_NOT_CONFIGURED'
 result.attempts        # rewrite rounds consumed
 tower.ledger.verify()  # (True, 'chain intact')
@@ -198,7 +198,7 @@ contract layer. It supplies the identity shape and `subject_digest`. ZTS uses on
 `cns.gate.subject_digest` and `cns.governance.IdentityContext`. CNS decides nothing and grants
 nothing: a valid digest proves an identity is the one named, not that it may receive anything.
 The dock accepts CNS 2.x, 3.x or 4.x at or above 2.3.0 and refuses anything else (`CNS_ACCEPTED_MAJORS` in
-`src/zts/cns/adapter.py`; this sentence used to stop at 3.x, which would have refused the pinned `v4.1.0`).
+`src/zts/cns/adapter.py`).
 
 **Enforcer** (pinned to commit `e4d5688` (0.1.2), accepted as `0.1.x`) is the authorization authority. Its
 `execute(envelope, proof, callback)` verifies the proof through a verifier you supply, checks the
@@ -306,7 +306,7 @@ Nothing is replicated or pruned, and the ledger holds fingerprints and counts, n
 | Single-host replay protection (Enforcer's SQLite) | Whether the TLS path to your database is verified |
 | Durable, cross-process, recoverable ledger | Replication, backup, retention of the ledger files |
 | RFC 3161 anchor, verified against an independent TSA | Interop with a public TSA; where the receipts are kept |
-| Six outcome states; independent delivery confirmation | Whether the receiver is independent of the sink |
+| Eight outcome states; independent delivery confirmation | Whether the receiver is independent of the sink |
 | Cancellation, timeouts, graceful shutdown, off-loop `run()` | Process isolation of the delivery path |
 | Sealed release controls; `production=True` startup validation | Identity authentication (the issuer's job, or your hook) |
 | Metrics, structured audit events, health | Alert rules, dashboards, on-call (yours) |
@@ -322,6 +322,17 @@ From a clone, `pip install -e ".[production]"` pulls every optional dependency. 
 distribution found" (EXECUTED 2026-11-18). The assembly:
 
 ```python
+from enforcer import Enforcer
+from zts import DeterministicIntegrityTower, EnforcerReleaseGate, ReleaseRequest
+from zts.anchor_tsa import Rfc3161Anchor
+from zts.cns import CNSDock
+from zts.ledger import ValLedger
+from zts.ledger_store import FileLedgerStore
+from zts.replay_postgres import PostgresReplayStore
+from zts.status import HttpStatusRevalidator
+from zts.trust import Ed25519GrantVerifier, FileTrustRoot
+
+# alert, deliver, receiver_has, ask_issuer, the keys, paths and identity are yours to supply.
 trust = FileTrustRoot("/etc/zts/trust.json")                      # keys you pinned: grant and status roles
 enforcer = Enforcer(
     verifier=Ed25519GrantVerifier(trust, on_reject=alert),
@@ -361,8 +372,7 @@ authentication, anchor independence and any custom adapter stay `UNKNOWN`; peopl
   timestamp authority does not remember your ledger, so a consistent rollback of ledger and receipts is
   invisible unless someone holds newer receipts elsewhere.
 * That the receiver is independent of the sink, so that a confirmation means something.
-* That output is true, safe or correct. The gates are filters, and their limits are listed under "Use" above
-  (this line used to point below, where no such list existed).
+* That output is true, safe or correct. The gates are filters, and their limits are listed under "Use" above.
 * That `release_id` is unique across your system. Enforcer enforces uniqueness for ids it has seen.
 * Authentication of the caller beyond what your issuer and your optional hook do.
 * Interop with any public timestamp authority (untested), or any claim about a real deployment (none has
@@ -394,7 +404,7 @@ zts scrub --strict "..." || echo "breached" # exit 1 on breach, for CI
 | G4 | HCA | Historical Context Anchor | semantic | detect only: repetition and flipped negation |
 | G5 | SND | Sycophancy Neutralization Deck | lexical | strip a standalone opener; hold when a cut would change meaning |
 | G6 | PPA | Pronominal Purge Array | syntactic | strip; hold a quoted pronoun or when a cut would change meaning |
-| G7 | TAP | The Architect's Protocol | manual | hold or release |
+| G7 | TAP | The Architect's Protocol | external: an Enforcer grant in production (the code labels it `MANUAL`) | hold or release |
 
 G4 compares a payload with earlier attempts, and only `tower.run()` supplies them (the attempts of that one rewrite loop), or a caller who passes `history` to `ZeroTrustSieve.run`. On `enforce()`, `audit()`, `scrub()` and the CLI there is no history, so G4 cannot fire there: the same text checked twice is clean both times.
 
@@ -530,11 +540,11 @@ EXECUTED 2026-11-18 at `70aa19b`, Python 3.13, each run in its own fresh environ
 
 Two timing-sensitive tests each failed once across those full runs, then passed on a re-run and in 12 focused repeats: `tests/test_dashboard.py::TestWindow::test_p95_is_at_least_the_average` and `tests/test_release_service.py::test_when_every_slot_is_busy_a_new_caller_is_told_so_immediately`. They are reported here and were not changed.
 
-The counts this section showed before (337 and 24, 1033, 1016 and 17) came from earlier commits. So did a line dated 2026-11-15 (1032 passed, 12 skipped at `0300788`, measured in a shared environment with a mixed set of extras). At `0300788` the full run gives 1,266 passed; main has since added 78 release-service tests. Not run: CI itself, Python 3.11 and 3.12, any public timestamp authority.
+The counts this section showed before (337 and 24, 1033, 1016 and 17) came from earlier commits. So did a line dated 2026-11-15 (1032 passed, 12 skipped at `0300788`, measured in a shared environment with a mixed set of extras). At `0300788` the full run gives 1,266 passed; main has since added 78 release-service tests. Not run in those local runs: Python 3.11 and 3.12 (CI runs them), any public timestamp authority.
 
 The skips are whole modules that need a real package or server: CNS, Enforcer, PostgreSQL binaries,
 OpenSSL's `ts` command, or the Enforcer 0.1.1 additions when an older Enforcer is installed. CI runs the full set in the `production-stack` job under
-`ZTS_REQUIRE_CNS/ENFORCER/POSTGRES/TSA=1`, where a missing piece is a failure, not a skip.
+`ZTS_REQUIRE_CNS/ENFORCER/POSTGRES/TSA=1`, where a missing package or server is a failure, not a skip. Tests that need root still skip there: eight in `tests/test_isolation_example.py`, two in `tests/test_phase2_trust_file.py` and one in `tests/test_release_service.py` (CI run 48423359067).
 
 What the tests stand on, so nobody mistakes them for more: the issuer, status service, timestamp authority
 and receiving side are **fixtures** (`tests/issuer_kit.py`, `tests/tsa_kit.py`, `tests/release_kit.py`). The
@@ -546,7 +556,9 @@ authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](doc
 
 `examples/` holds five folders, each with its own README: `identity_provider` (signing the identity ZTS checks), `isolation` (a separate release service on its own account), `release_service` (the small process that holds the tower, keys, ledger and delivery credentials), `receipt_receiver` (an off-box receipt receiver on AWS S3 with Object Lock) and `trust_root_repo` (a private repository for the trust root, with a two-person review). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so nothing skips), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). CI results were not read for this README.
+CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so only the root-only tests skip), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). The `test`, `cns`, `enforcer` and `production-stack` jobs each run on Python 3.11, 3.12 and 3.13. Run [48423359067](https://github.com/wking53214/ZTS/actions/runs/48423359067) on `001145a` (2026-12-09) passed every job; for current results see the [Actions page](https://github.com/wking53214/ZTS/actions).
+
+Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.md), and in `docs/`: [DEPLOYMENT](docs/DEPLOYMENT.md), [OPERATIONS](docs/OPERATIONS.md), [WIRE_FORMATS](docs/WIRE_FORMATS.md), [RELEASE_BOUNDARY](docs/RELEASE_BOUNDARY.md), [INSPECTION](docs/INSPECTION.md), [PRODUCTION_READINESS](docs/PRODUCTION_READINESS.md), [ACCEPTANCE_RECORD](docs/ACCEPTANCE_RECORD.md), [TRUST_ROOT_PROCEDURE](docs/TRUST_ROOT_PROCEDURE.md), and two dated self-assessments, [SCORECARD_v1](docs/SCORECARD_v1.md) and [BASELINE_v1](docs/BASELINE_v1.md).
 
 ---
 
