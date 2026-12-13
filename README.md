@@ -6,7 +6,7 @@ output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cos
 that a cheap syntactic check rejects a payload before an expensive semantic one has to
 look at it.
 
-Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [What this is](#what-this-is).
+Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [Keeping this README honest](#keeping-this-readme-honest), [What this is](#what-this-is).
 
 ## Role Within ≡TACK
 
@@ -198,7 +198,7 @@ contract layer. It supplies the identity shape and `subject_digest`. ZTS uses on
 `cns.gate.subject_digest` and `cns.governance.IdentityContext`. CNS decides nothing and grants
 nothing: a valid digest proves an identity is the one named, not that it may receive anything.
 The dock accepts CNS 2.x, 3.x or 4.x at or above 2.3.0 and refuses anything else (`CNS_ACCEPTED_MAJORS` in
-`src/zts/cns/adapter.py`; this sentence used to stop at 3.x, which would have refused the pinned `v4.1.0`).
+`src/zts/cns/adapter.py`; this sentence used to stop at 3.x, which would have refused the pinned `v4.4.0`).
 
 **Enforcer** (pinned to commit `e4d5688` (0.1.2), accepted as `0.1.x`) is the authorization authority. Its
 `execute(envelope, proof, callback)` verifies the proof through a verifier you supply, checks the
@@ -515,6 +515,7 @@ Numbers above are from one run on one machine. Run `zts bench` for yours.
 ## Tests
 
 ```bash
+# As of 2026-12-10: line 1 is CI run 48590555306 at cf80f1b; lines 2 and 3 were measured at 6d6122d and re-run 2026-12-10
 pytest   # 1004 pass, 47 skip with only the dev extra installed (it supplies pytest); the CI `test` job, see below
 pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the pinned Enforcer 0.1.2
 pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
@@ -547,6 +548,17 @@ authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](doc
 `examples/` holds five folders, each with its own README: `identity_provider` (signing the identity ZTS checks), `isolation` (a separate release service on its own account), `release_service` (the small process that holds the tower, keys, ledger and delivery credentials), `receipt_receiver` (an off-box receipt receiver on AWS S3 with Object Lock) and `trust_root_repo` (a private repository for the trust root, with a two-person review). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so nothing skips), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). CI results were not read for this README.
+
+## Keeping this README honest
+
+`tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
+things. First, every commit or `vX.Y.Z` tag of another wking53214 repository written next to that repository's
+name (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually uses. A sentence
+that records an old pin is allowed if it says so: its paragraph carries a date (YYYY-MM-DD) and the sentence
+says the pin "was", "moved" or similar, or it sits under a Changelog or History heading. Second, every test count
+(a number followed by "pass" or "skip") or statement about CI being green or red needs a date, a commit
+("at `6d6122d`") or a CI run in the same paragraph or code block, because a bare number is true for one commit only. When it fails, the message names the
+line and says what to change. The exact rules are in the docstring at the top of the test.
 
 ---
 
