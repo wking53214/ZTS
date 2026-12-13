@@ -31,7 +31,8 @@ A mention is HISTORY, and is not checked, only when it is marked as such in one 
   (a) its sentence begins with the marker "History (YYYY-MM-DD):" (HISTORY_MARKER, after an optional list
       marker). The marker covers that one sentence: it ends at the first ". ", "! " or "? ", whatever
       follows, so a next sentence that starts in lower case or with a digit is checked; the other sentences
-      of the same list item are checked too. "i.e.", "e.g.", "etc.", "cf." and "vs." end no sentence.
+      of the same list item are checked too. "i.e.", "e.g.", "cf." and "vs." end no sentence; "etc." does, because it
+      so often ends a real sentence.
   (b) it sits under a heading whose whole text is "Changelog", "History" or "Pin history" (any case), AND its
       own line (or table row) carries an ISO date. An undated "Current pins" line or table there is checked.
 Either date must be a real calendar date and not after today's UTC date. Everything else is CURRENT, however
@@ -110,8 +111,9 @@ NAME_TO_VERSION = re.compile(r"[\s|]*(?:(?:is|was)\s+)?(?:(?:at|version|release)
 PIN_WORD = re.compile(r"\bpin(?:s|ned)?\b(?:\W+\w+){0,3}\W*$", re.IGNORECASE)
 HISTORY_HEADING = re.compile(r"changelog|history|pin history", re.IGNORECASE)  # the whole heading text
 HISTORY_MARKER = re.compile(r"History \((\d{4}-\d\d-\d\d)\):")
-#: "i.e.", "e.g.", "etc.", "cf." and "vs." do not end a sentence.
-NOT_AN_END = r"(?<!\bi\.e)(?<!\be\.g)(?<!\betc)(?<!\bcf)(?<!\bvs)"
+#: "i.e.", "e.g.", "cf." and "vs." do not end a sentence. "etc." does: it so often ends a real sentence that
+#: treating it as mid-sentence would let a History marker swallow the next, current sentence.
+NOT_AN_END = r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)(?<!\bvs)"
 #: Where a sentence with the history marker ends: at its first . ! ? and a space, whatever follows.
 MARKED_END = re.compile(NOT_AN_END + r"[.!?](\s+)\S")
 ISO_DATE = re.compile(r"(?<!\d)(\d{4}-\d\d-\d\d)(?!\d)")
@@ -194,7 +196,7 @@ def sentences(unit: Unit) -> list[tuple[int, int]]:
     """(start, end) offsets. Code is split by line and a table row is one sentence. Prose is split at . ! ?
     followed by space and a capital or symbol; a sentence with the history marker ends at its first . ! ?
     followed by space, whatever comes next, so the marker cannot cover the sentence after it. "i.e.", "e.g.",
-    "etc.", "cf." and "vs." end neither."""
+    "cf." and "vs." end neither; "etc." ends both."""
     if unit.table:
         return [(0, len(unit.text))]
     pattern = r"()\n" if unit.code else NOT_AN_END + r"[.!?]()\s+(?=[A-Z`(*\[\"])"
@@ -685,3 +687,14 @@ def test_rule_1_i_e_and_e_g_do_not_end_a_history_sentence(tmp_path):
         assert stale_pins(text, root) == [], text
     problems = stale_pins("History (2026-11-20): the old pin (i.e. CNS `v4.0.0`) passed. CNS `v4.1.0` is used.\n", root)
     assert len(problems) == 1 and "`v4.1.0`" in problems[0]
+
+
+def test_rule_1_etc_still_ends_a_history_sentence(tmp_path):
+    root = _pins(tmp_path)
+    for text in (
+        "History (2026-11-20): the run covered CNS `v4.0.0`, the dock, the gate, etc. CNS is pinned at `v4.1.0`.\n",
+        "- History (2026-11-20): the cns-3 job, the cns job, etc. Today CNS is pinned at `v4.1.0`.\n",
+        "History (2026-11-20): the run covered CNS `v4.0.0`, the dock, etc.\nCNS is pinned at `v4.1.0`.\n",
+    ):
+        problems = stale_pins(text, root)
+        assert len(problems) == 1 and "`v4.1.0`" in problems[0], text
