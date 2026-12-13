@@ -4,24 +4,30 @@ Two rules, both read from the text of README.md with the standard library only (
 
 Rule 1, pins. A pin is a reference to another wking53214 repository written next to its name: a 40-character
 commit, a short commit (7 to 39 hex characters, in backticks or with at least one letter a-f) or a vX.Y.Z tag,
-with the repository's name earlier in the same sentence and at most 80 characters before it (anywhere earlier in
-the sentence when "pin", "pins" or "pinned" is among the three words just before the ref). Every pin the
-README states as CURRENT must be one this repository actually uses: a `github.com/wking53214/<repo>...@<ref>`
-in pyproject.toml, requirements*.txt or .github/workflows/*.yml, or a workflow checkout
-`repository: wking53214/<repo>` with its `ref:`. A short commit matches when a pinned full commit starts with
-it. A tag and its commit count as the same pin when KNOWN_TAG_COMMITS records them (tags cannot be resolved
-offline). A mention is HISTORY, and is not checked, when either
-  (a) it sits under a heading containing "changelog", "history", "release notes" or "earlier pins", or
-  (b) its paragraph carries an ISO date (YYYY-MM-DD) and its own sentence carries a past-tense marker
-      (PAST_MARKER: was, were, had, moved, used to, earlier, previously, before, then, superseded,
-      replaced, in place of, until, formerly).
-So "On 2026-11-28 the pin moved from `v4.1.0` to `v4.4.0`" is history, and "pinned `v4.1.0`" is current.
+with a sibling repository's name earlier in the same sentence and at most 80 characters before it (anywhere
+earlier in the sentence when "pin", "pins" or "pinned" is among the three words just before the ref). The ref
+belongs to the nearest sibling name before it; this repository's own name ("ZTS", "this repository") is skipped
+when looking, so "CNS, which ZTS pins at `v4.1.0`" is a claim about CNS. A ref with no sibling name in reach is
+ignored (this repository's own commits are anchors, not pins). Every pin the README states as CURRENT must be
+one this repository actually uses: a `github.com/wking53214/<repo>...@<ref>` in pyproject.toml,
+requirements*.txt or .github/workflows/*.yml, or a workflow checkout `repository: wking53214/<repo>` with its
+`ref:`. A short commit matches when a pinned full commit starts with it. A tag and its commit count as the same
+pin when KNOWN_TAG_COMMITS records them (tags cannot be resolved offline).
+
+A mention is HISTORY, and is not checked, only when it is marked as such in one of two ways:
+  (a) it sits under a heading whose whole text is "Changelog", "History" or "Pin history" (any case), or
+  (b) its sentence, or the list item it is in, begins with the marker "History (YYYY-MM-DD):", where the date
+      is a real calendar date (HISTORY_MARKER).
+Everything else is CURRENT, however it is worded: past tense, a date in the paragraph or "the pin then" does
+not exempt a ref. So "History (2026-11-28): the CNS pin moved from `v4.1.0` to `v4.4.0`." is history, and
+"On 2026-11-28 CNS was pinned at `v4.1.0`." is a current claim that fails while the pin is `v4.4.0`.
 
 Rule 2, counts and CI status. A test count ("1,181 passed", "40 skip", "3 failures") or a CI status claim
 ("CI is green", "the build is red", "all tests pass", "passed every job") must have an anchor in the same
 paragraph, list item or code block: an ISO date (as in "EXECUTED 2026-11-18" or "as of 2026-12-10"), a commit
-("at `6d6122d`") or a specific CI run ("run 48590555306" or an `actions/runs/<id>` link). A number with no
-anchor is true for one commit and false soon after.
+("at `6d6122d`") or a specific CI run ("run 48590555306", at least 9 digits as GitHub Actions run ids are, or an
+`actions/runs/<id>` link). A number with no anchor is true for one commit and false soon after. A fenced code
+block is one unit: a date anywhere in it anchors every count line in that block, and nothing outside it.
 
 A failure names the README line, what it states, what the repository pins, and how to fix it.
 """
@@ -30,12 +36,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 
-#: This repository. Its own commits in the README are anchors, not pins; naming it ties a ref to it.
+#: This repository. Its name is skipped when a ref looks for the sibling it belongs to.
 HOST = ("ZTS", "this repository")
 
 #: The other wking53214 repositories, with the spellings the README may use. Plain English words that are also
@@ -75,13 +82,9 @@ MAX_TIE = 80
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 REF = re.compile(r"(?<![\w/.-])(?:`(?P<tick>[0-9a-f]{7,40})`|(?P<hex>[0-9a-f]{7,40})|(?P<tag>v\d+\.\d+\.\d+))(?![\w-])")
 PIN_WORD = re.compile(r"\bpin(?:s|ned)?\b(?:\W+\w+){0,3}\W*$", re.IGNORECASE)
-HISTORY_HEADING = re.compile(r"changelog|history|release notes|earlier pins", re.IGNORECASE)
-PAST_MARKER = re.compile(
-    r"\b(?:was|were|had|moved|used to|earlier|previously|before|then|superseded|replaced|in place of|until|"
-    r"formerly)\b",
-    re.IGNORECASE,
-)
-ISO_DATE = re.compile(r"\b20\d\d-[01]\d-[0-3]\d\b")
+HISTORY_HEADING = re.compile(r"changelog|history|pin history", re.IGNORECASE)  # the whole heading text
+HISTORY_MARKER = re.compile(r"History \((\d{4}-\d\d-\d\d)\):")
+LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+\.)\s+")
 
 COUNT_CLAIM = re.compile(
     r"(?<![\w.,])\d[\d,]*\s+(?:tests?\s+)?(?:pass(?:ed|es|ing)?|fail(?:ed|s|ures?)?|skip(?:ped|s)?|errors?)\b"
@@ -93,7 +96,7 @@ COUNT_CLAIM = re.compile(
 ANCHOR = re.compile(
     r"\b20\d\d-[01]\d-[0-3]\d\b"  # a date: EXECUTED 2026-11-18, as of 2026-12-10
     r"|\bat\s+`?[0-9a-f]{7,40}`?(?![\w])"  # a commit: at `6d6122d`
-    r"|actions/runs/\d+|\brun\s+\[?\d{6,}",  # a specific CI run
+    r"|actions/runs/\d+|\brun\s+\[?\d{9,}",  # a specific CI run: an Actions run id has 9 or more digits
     re.IGNORECASE,
 )
 
@@ -185,13 +188,27 @@ class Mention:
     sentence: str
 
 
+def marked_history(text: str) -> bool:
+    """True when text (a sentence or a list item) begins with "History (YYYY-MM-DD):" and the date is real."""
+    item = LIST_ITEM.match(text)
+    match = HISTORY_MARKER.match(text, item.end() if item else 0)
+    if not match:
+        return False
+    try:
+        date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    return True
+
+
 def mentions(markdown: str) -> list[Mention]:
     found = []
     for unit in units(markdown):
-        dated = bool(ISO_DATE.search(unit.text))
+        under_history = bool(HISTORY_HEADING.fullmatch(unit.heading.strip()))
+        item_marked = not unit.code and bool(LIST_ITEM.match(unit.text)) and marked_history(unit.text)
         for start, end in sentences(unit):
             sentence = unit.text[start:end]
-            names = list(NAME.finditer(sentence))
+            names = [n for n in NAME.finditer(sentence) if REPO_OF[n.group(0)] != HOST[0]]
             for ref in REF.finditer(sentence):
                 value = ref.group("tick") or ref.group("hex") or ref.group("tag")
                 if ref.group("hex") and not re.search(r"[a-f]", value):
@@ -199,11 +216,9 @@ def mentions(markdown: str) -> list[Mention]:
                 window = len(sentence) if PIN_WORD.search(sentence[: ref.start()]) else MAX_TIE
                 before = [n for n in names if n.end() <= ref.start() and ref.start() - n.end() <= window]
                 if not before:
-                    continue
+                    continue  # no sibling in reach: this repository's own commit, or not a pin
                 repo = REPO_OF[before[-1].group(0)]
-                if repo == HOST[0]:
-                    continue
-                history = bool(HISTORY_HEADING.search(unit.heading)) or (dated and bool(PAST_MARKER.search(sentence)))
+                history = under_history or item_marked or marked_history(sentence)
                 found.append(
                     Mention(unit.line_at(start + ref.start()), repo, value, history, " ".join(sentence.split()))
                 )
@@ -255,9 +270,9 @@ def stale_pins(markdown: str, root: Path) -> list[str]:
         problems.append(
             f"README.md line {m.line}: states {m.repo} at `{m.ref}`, but {uses}.\n"
             f"    sentence: {m.sentence}\n"
-            f"    fix: change `{m.ref}` to the current pin, or, if the sentence records the past, date its paragraph "
-            f"(YYYY-MM-DD) and say so in the sentence ('was', 'moved', 'before'), or move it under a Changelog "
-            f"or History heading."
+            f"    fix: change `{m.ref}` to the current pin, or, if the sentence records the past, begin the sentence "
+            f"or its list item with 'History (YYYY-MM-DD):', or move it under a heading named Changelog, History "
+            f"or Pin history."
         )
     return problems
 
@@ -331,16 +346,50 @@ def test_rule_1_flags_a_stale_tag_a_stale_commit_and_an_unpinned_sibling(tmp_pat
     assert "pins no SIGNET at all" in problems[2]
 
 
-def test_rule_1_treats_dated_past_tense_and_changelog_mentions_as_history(tmp_path):
+def test_rule_1_treats_only_marked_mentions_as_history(tmp_path):
     root = _pins(tmp_path)
     text = (
-        "On 2026-11-28 the CNS pin moved from `v4.1.0` to `v4.4.0`.\n\n"
-        "EXECUTED 2026-11-18. The same run with CNS `v4.1.0` in place of `v4.0.0`, the pin then.\n\n"
-        "## Changelog\n\nCNS `v2.0.0` replaces `v1.9.0`.\n"
+        "History (2026-11-28): the CNS pin moved from `v4.1.0` to `v4.4.0`.\n\n"
+        "- History (2026-11-18): a full run with CNS `v4.1.0`. It also used Enforcer commit `3ff6a56`.\n\n"
+        "EXECUTED 2026-11-18. History (2026-11-18): the run with CNS `v4.1.0` in place of `v4.0.0`.\n\n"
+        "## Changelog\n\nCNS `v2.0.0` replaces `v1.9.0`.\n\n"
+        "## Pin history\n\nCNS `v4.3.0`.\n\n"
+        "### history\n\nCNS `v4.2.0`.\n"
     )
     assert stale_pins(text, root) == []
-    assert stale_pins("CNS moved from `v4.1.0`.\n", root), "past tense without a date is not history"
-    assert stale_pins("As of 2026-12-01 CNS is pinned at `v4.1.0`.\n", root), "a date without past tense is current"
+
+
+def test_rule_1_checks_past_tense_and_dated_prose_as_current(tmp_path):
+    root = _pins(tmp_path)
+    current = "EXECUTED 2026-11-18. The run was then made with CNS `v4.4.0`, before the move.\n"
+    assert stale_pins(current, root) == [], "a current pin in past-tense prose is fine"
+    for text in (
+        "EXECUTED 2026-11-18. The run was then made with CNS `v4.1.0`, before the move.\n",
+        "On 2026-11-28 CNS was pinned at `v4.1.0`.\n",
+        "EXECUTED 2026-11-18. The same full run with CNS `v4.1.0`, the pin then: 1,344 passed.\n",
+        "CNS `v4.1.0`, which was split out of ZTS on 2026-11-01, signs the contracts.\n",
+        "CNS moved from `v4.1.0`.\n",
+        "As of 2026-12-01 CNS is pinned at `v4.1.0`.\n",
+        "Earlier, History (2026-11-18): CNS `v4.1.0`.\n",
+        "History (2026-02-30): CNS `v4.1.0`.\n",
+        "History: CNS `v4.1.0`.\n",
+        "history (2026-11-18): CNS `v4.1.0`.\n",
+        "## Examples, CI and changelog\n\nCNS `v4.1.0`.\n",
+    ):
+        assert len(stale_pins(text, root)) == 1, text
+    problems = stale_pins("- History (2026-11-18): CNS `v4.1.0`.\n- CNS `v4.1.0`.\n", root)
+    assert [p.split(":")[0] for p in problems] == ["README.md line 2"], "the marker covers its own list item only"
+
+
+def test_rule_1_gives_a_ref_to_the_nearest_sibling_and_skips_this_repositorys_name(tmp_path):
+    root = _pins(tmp_path)
+    problems = stale_pins("CNS, which ZTS pins at `v4.1.0`, is the contract layer.\n", root)
+    assert len(problems) == 1 and "states CNS at `v4.1.0`" in problems[0]
+    assert stale_pins("CNS, which ZTS pins at `v4.4.0`, is the contract layer.\n", root) == []
+    problems = stale_pins("Enforcer, which this repository pins at commit `3ff6a56`, decides.\n", root)
+    assert len(problems) == 1 and "states Enforcer at `3ff6a56`" in problems[0]
+    problems = stale_pins("Enforcer needs CNS too (`v4.1.0`).\n", root)
+    assert len(problems) == 1 and "states CNS at `v4.1.0`" in problems[0], "the nearest sibling name wins"
 
 
 def test_rule_1_ignores_this_repositorys_own_commits_and_plain_numbers(tmp_path):
@@ -360,3 +409,13 @@ def test_rule_2_accepts_a_date_a_commit_or_a_run_in_the_same_paragraph():
         assert undated_claims(f"1004 passed, 47 skipped. {anchor}\n") == [], anchor
     assert undated_claims("EXECUTED 2026-11-18.\n\n1004 passed.\n"), "an anchor in another paragraph does not count"
     assert undated_claims("Cards: 13 to 19 digits that pass the Luhn check; two tests each failed once.\n") == []
+
+
+def test_rule_2_a_run_anchor_is_an_actions_run_id_and_a_code_block_date_anchors_only_that_block():
+    assert undated_claims("1004 passed, 47 skipped, run 1000000.\n"), "7 digits is not an Actions run id"
+    assert undated_claims("1004 passed, 47 skipped, run 12345678.\n"), "8 digits is not an Actions run id"
+    for anchor in ("run 48590555306", "CI run [48590555306](https://example.invalid/x)", "run 485905553"):
+        assert undated_claims(f"1004 passed, 47 skipped, {anchor}.\n") == [], anchor
+    text = "```bash\n# As of 2026-12-10\npytest   # 1004 pass\npytest   # 2022 pass\n```\n\n5 passed.\n"
+    problems = undated_claims(text)
+    assert [p.split(":")[0] for p in problems] == ["README.md line 7"]

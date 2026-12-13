@@ -535,9 +535,9 @@ The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CN
 
 - Dev extra only: CI's `test` job on main (run 48590555306 at `cf80f1b`, 2026-12-10, success) reports 1004 passed, 47 skipped on Python 3.11, 3.12 and 3.13. The 1012 passed, 39 skipped this section showed before was a local run at `6d6122d` on 2026-12-09 and is superseded by the CI figures; the tests directory has not changed between `6d6122d` and `cf80f1b`, and the 8-test difference was not investigated.
 - 2022 with every extra, PostgreSQL and openssl, Enforcer 0.1.2: re-run here on 2026-12-10, Python 3.13, as root, every require flag set: 2022 passed, none skipped. CI runs the same 2022 tests in the `production-stack` job (3.11, 3.12 and 3.13; run 48423359067 at `001145a` on 2026-12-09, success), but as an unprivileged user: 2011 passed, 11 skipped, the 11 being tests that need root and the nobody account. So CI proves 2011 passes and the 11 root-only tests are covered by the local run only.
-- 1982 passed, 40 skipped on Enforcer 0.1.0: no CI job installs Enforcer 0.1.0, so nothing in CI proves it. It was re-run here on 2026-12-10 (Python 3.13, as root, PostgreSQL 16, Enforcer commit `3ff6a56`, the last 0.1.0 commit before 0.1.1): 1982 passed, 40 skipped. It was not re-run in CI. The dated paragraph below records the earlier runs and is kept as history.
+- 1982 passed, 40 skipped on Enforcer 0.1.0: no CI job installs Enforcer 0.1.0, so nothing in CI proves it. History (2026-12-10): it was re-run here (Python 3.13, as root, PostgreSQL 16, Enforcer commit `3ff6a56`, the last 0.1.0 commit before 0.1.1): 1982 passed, 40 skipped. It was not re-run in CI. The dated paragraph below records the earlier runs and is kept as history.
 
-EXECUTED 2026-11-18 at `70aa19b`, Python 3.13, each run in its own fresh environment, the way the CI file runs them. `test` job (dev extra only): 368 passed, 33 skipped. `cns` job: 389 passed, 32 skipped. `enforcer` job: 765 passed, 22 skipped. `production-stack` job (every extra, PostgreSQL 16 binaries, OpenSSL, every require flag): 1,344 passed, none skipped. The same full run with CNS `v4.1.0` in place of `v4.0.0`, the pin then: 1,344 passed. With CNS `v3.0.0`, as the `cns-3` job runs it: 1,343 passed, 1 skipped. With Enforcer 0.1.0 in place of the pinned 0.1.2: 1,304 passed, 40 skipped.
+EXECUTED 2026-11-18 at `70aa19b`, Python 3.13, each run in its own fresh environment, the way the CI file runs them. `test` job (dev extra only): 368 passed, 33 skipped. `cns` job: 389 passed, 32 skipped. `enforcer` job: 765 passed, 22 skipped. `production-stack` job (every extra, PostgreSQL 16 binaries, OpenSSL, every require flag): 1,344 passed, none skipped. History (2026-11-18): the same full run with CNS `v4.1.0` in place of `v4.0.0`, the pin then: 1,344 passed. With CNS `v3.0.0`, as the `cns-3` job runs it: 1,343 passed, 1 skipped. With Enforcer 0.1.0 in place of the pinned 0.1.2: 1,304 passed, 40 skipped.
 
 Two timing-sensitive tests each failed once across those full runs, then passed on a re-run and in 12 focused repeats: `tests/test_dashboard.py::TestWindow::test_p95_is_at_least_the_average` and `tests/test_release_service.py::test_when_every_slot_is_busy_a_new_caller_is_told_so_immediately`. They are reported here and were not changed.
 
@@ -564,13 +564,17 @@ Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.
 ## Keeping this README honest
 
 `tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
-things. First, every commit or `vX.Y.Z` tag of another wking53214 repository written next to that repository's
-name (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually uses. A sentence
-that records an old pin is allowed if it says so: its paragraph carries a date (YYYY-MM-DD) and the sentence
-says the pin "was", "moved" or similar, or it sits under a Changelog or History heading. Second, every test count
-(a number followed by "pass" or "skip") or statement about CI being green or red needs a date, a commit
-("at `6d6122d`") or a CI run in the same paragraph or code block, because a bare number is true for one commit only. When it fails, the message names the
-line and says what to change. The exact rules are in the docstring at the top of the test.
+things. First, every commit or `vX.Y.Z` tag of another wking53214 repository written after that repository's
+name in the same sentence (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/`
+actually uses. The ref belongs to the nearest repository name before it, skipping ZTS's own name. Every such
+mention is read as a current claim, whatever its tense or date, unless it is marked as history in one of two
+ways: its sentence or list item begins with `History (YYYY-MM-DD):` (with a real date), or it sits under a
+heading named exactly Changelog, History or Pin history. Second, every test count (a number followed by
+"pass" or "skip") or statement about CI being green or red needs a date, a commit ("at `6d6122d`") or a CI run
+(a run id of 9 or more digits, or an `actions/runs/` link) in the same paragraph or code block, because a bare
+number is true for one commit only. A date inside a code block anchors only the counts in that block. When it
+fails, the message names the line and says what to change. The exact rules are in the docstring at the top of
+the test.
 
 ---
 
