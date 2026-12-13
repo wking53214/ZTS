@@ -7,16 +7,19 @@ least one letter a-f), a vX.Y.Z tag, or a bare X.Y.Z version. A bare version cou
 backticks, comes right after a sibling's name ("CNS 4.1.0", "CNS at 4.1.0", "CNS is at 4.1.0"), or has "pin",
 "pins" or "pinned" among the three words just before it (PIN_WORD); "accepts CNS 4.x at or above 2.3.0" states
 a range, not a pin. Headings are scanned like any other line. A ref belongs to a sibling repository (another
-wking53214 repository; this repository's own name, "ZTS" or "this repository", never counts) found this way:
-  1. the nearest sibling named before it in the same sentence, at any distance;
-  2. in a table row, the sibling named in that row, before or after the ref, whatever the columns between;
-  3. otherwise, for a PIN-SHAPED ref only, the nearest sibling named after it in the same sentence ("`v4.1.0`
-     of CNS"), or else the last sibling named in an earlier sentence of the same paragraph ("The contract
-     layer is CNS. It is pinned at `v4.1.0`."; hard-wrapped lines are one paragraph; a code block line is
-     not part of a paragraph). A ref is pin-shaped when a pin word is just before it, or when it is a tag or
-     version and this repository's own name does not come before it in the sentence.
-A ref with no sibling found is ignored, so this repository's own commits ("EXECUTED 2026-11-18 at `70aa19b`")
-are anchors, not pins. Every pin the README states as CURRENT must be one this repository actually uses: a
+wking53214 repository; this repository's own name, "ZTS" or "this repository", never counts) found this way.
+A ref is PIN-SHAPED when a pin word is just before it, or when it is a tag or version and this repository's
+own name does not come before it in the sentence; a commit with no pin word is not.
+  1. The nearest sibling named before it in the same sentence (a table row is one sentence). A pin-shaped ref
+     or a ref in a table row may stand at any distance after the name; a commit in prose that is not
+     pin-shaped only within MAX_TIE (80) characters of it, so "CNS ... (a long clause) ... unchanged since
+     `a7fc9c1`" stays this repository's commit.
+  2. Otherwise, for a pin-shaped ref only, the nearest sibling named after it in the same sentence or table
+     row ("`v4.1.0` of CNS"), or else the last sibling named in an earlier sentence of the same paragraph
+     ("The contract layer is CNS. It is pinned at `v4.1.0`."; hard-wrapped lines are one paragraph; a code
+     block line is not part of a paragraph).
+A ref with no sibling found is ignored, so this repository's own commits ("EXECUTED 2026-11-18 at `70aa19b`",
+"| 2026-12-13 | `a7fc9c1` | CNS `v4.4.0` | 2044 passed |") are anchors, not pins. Every pin the README states as CURRENT must be one this repository actually uses: a
 `github.com/wking53214/<repo>...@<ref>` in pyproject.toml, requirements*.txt or .github/workflows/*.yml, or a
 workflow checkout `repository: wking53214/<repo>` with its `ref:`. A short commit matches when a pinned full
 commit starts with it. A tag and its commit count as the same pin when KNOWN_TAG_COMMITS records them (tags
@@ -28,7 +31,7 @@ A mention is HISTORY, and is not checked, only when it is marked as such in one 
   (a) its sentence begins with the marker "History (YYYY-MM-DD):" (HISTORY_MARKER, after an optional list
       marker). The marker covers that one sentence: it ends at the first ". ", "! " or "? ", whatever
       follows, so a next sentence that starts in lower case or with a digit is checked; the other sentences
-      of the same list item are checked too.
+      of the same list item are checked too. "i.e.", "e.g.", "etc.", "cf." and "vs." end no sentence.
   (b) it sits under a heading whose whole text is "Changelog", "History" or "Pin history" (any case), AND its
       own line (or table row) carries an ISO date. An undated "Current pins" line or table there is checked.
 Either date must be a real calendar date and not after today's UTC date. Everything else is CURRENT, however
@@ -93,6 +96,8 @@ KNOWN_TAG_COMMITS: dict[str, dict[str, str]] = {
     "CNS": {"v4.4.0": "3c3321710eba7549bd13ee4c7e227399e4021722"},
 }
 
+#: How far after a sibling's name a commit in prose, with no pin word before it, may stand and still be its pin.
+MAX_TIE = 80
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 REF = re.compile(
     r"(?<![\w/.-])(?:`(?P<tick>[0-9a-f]{7,40})`|(?P<hex>[0-9a-f]{7,40})|(?P<tag>v\d+\.\d+\.\d+)|(?P<ver>\d+\.\d+\.\d+))"
@@ -105,6 +110,10 @@ NAME_TO_VERSION = re.compile(r"[\s|]*(?:(?:is|was)\s+)?(?:(?:at|version|release)
 PIN_WORD = re.compile(r"\bpin(?:s|ned)?\b(?:\W+\w+){0,3}\W*$", re.IGNORECASE)
 HISTORY_HEADING = re.compile(r"changelog|history|pin history", re.IGNORECASE)  # the whole heading text
 HISTORY_MARKER = re.compile(r"History \((\d{4}-\d\d-\d\d)\):")
+#: "i.e.", "e.g.", "etc.", "cf." and "vs." do not end a sentence.
+NOT_AN_END = r"(?<!\bi\.e)(?<!\be\.g)(?<!\betc)(?<!\bcf)(?<!\bvs)"
+#: Where a sentence with the history marker ends: at its first . ! ? and a space, whatever follows.
+MARKED_END = re.compile(NOT_AN_END + r"[.!?](\s+)\S")
 ISO_DATE = re.compile(r"(?<!\d)(\d{4}-\d\d-\d\d)(?!\d)")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+\.)\s+")
 
@@ -184,20 +193,21 @@ def units(markdown: str) -> list[Unit]:
 def sentences(unit: Unit) -> list[tuple[int, int]]:
     """(start, end) offsets. Code is split by line and a table row is one sentence. Prose is split at . ! ?
     followed by space and a capital or symbol; a sentence with the history marker ends at its first . ! ?
-    followed by space, whatever comes next, so the marker cannot cover the sentence after it."""
+    followed by space, whatever comes next, so the marker cannot cover the sentence after it. "i.e.", "e.g.",
+    "etc.", "cf." and "vs." end neither."""
     if unit.table:
         return [(0, len(unit.text))]
-    pattern = r"\n" if unit.code else r"(?<=[.!?])\s+(?=[A-Z`(*\[\"])"
+    pattern = r"()\n" if unit.code else NOT_AN_END + r"[.!?]()\s+(?=[A-Z`(*\[\"])"
     spans, start = [], 0
     for match in re.finditer(pattern, unit.text):
-        spans.append((start, match.start()))
+        spans.append((start, match.start(1)))
         start = match.end()
     spans.append((start, len(unit.text)))
     if unit.code:
         return spans
     out = []
     for start, end in spans:
-        stop = re.search(r"[.!?](\s+)\S", unit.text[start:end]) if marked_history(unit.text[start:end]) else None
+        stop = re.search(MARKED_END, unit.text[start:end]) if marked_history(unit.text[start:end]) else None
         if stop:
             out += [(start, start + stop.start(1)), (start + stop.end(1), end)]
         else:
@@ -259,18 +269,19 @@ def mentions(markdown: str) -> list[Mention]:
                     continue  # a bare run of digits is a number, not a commit
                 lead = sentence[: ref.start()]
                 pin_word = bool(PIN_WORD.search(lead))
-                before = [n for n in siblings if n.end() <= ref.start()]
+                host_first = any(REPO_OF[n.group(0)] == HOST[0] and n.end() <= ref.start() for n in names)
+                pin_shaped = pin_word or (bool(ref.group("tag") or ref.group("ver")) and not host_first)
+                reach = len(sentence) if pin_shaped or unit.table else MAX_TIE
+                before = [n for n in siblings if n.end() <= ref.start() and ref.start() - n.end() <= reach]
                 after = [n for n in siblings if n.start() >= ref.end()]
                 if ref.group("ver"):
                     ticked = lead.endswith("`")
                     next_to_name = bool(before) and bool(NAME_TO_VERSION.fullmatch(lead[before[-1].end() :]))
                     if not (ticked or pin_word or next_to_name):
                         continue  # a version in a range or a sentence, not a pin
-                host_first = any(REPO_OF[n.group(0)] == HOST[0] and n.end() <= ref.start() for n in names)
-                pin_shaped = pin_word or (bool(ref.group("tag") or ref.group("ver")) and not host_first)
                 if before:
                     repo = REPO_OF[before[-1].group(0)]
-                elif after and (unit.table or pin_shaped):
+                elif after and pin_shaped:
                     repo = REPO_OF[after[0].group(0)]
                 elif pin_shaped and earlier and not unit.code:
                     repo = earlier
@@ -574,7 +585,6 @@ def test_rule_1_a_history_marker_covers_only_its_own_sentence(tmp_path):
         "- History (2026-11-18): run with CNS `v4.0.0`.\n  Today CNS is pinned at `v4.1.0`.\n",
         "History (2026-11-28): CNS `v4.0.0` was used. now CNS is at `v4.1.0`.\n",
         "History (2026-11-28): CNS `v4.0.0` was used. 2 jobs use CNS `v4.1.0`.\n",
-        "History (2026-11-28): CNS `v4.0.0` was used, e.g. now CNS is at `v4.1.0`.\n",
     ):
         problems = stale_pins(text, root)
         assert len(problems) == 1 and "`v4.1.0`" in problems[0], text
@@ -626,3 +636,52 @@ def test_the_guard_reads_the_expected_pins_from_pyproject(tmp_path):
     assert declared_pins(tmp_path) == {("cns", "v9.9.9")}
     assert actual_pins(tmp_path)["cns"] == {"v9.9.9": {"pyproject.toml"}}
     assert stale_pins("CNS `v9.9.9` signs.\n", tmp_path) == []
+
+
+# Review 5: correct measurement edits that name this repository's commits, and triggers no test pinned down.
+
+
+def test_rule_1_a_dated_measurement_naming_this_repositorys_commit_passes(tmp_path):
+    root = _pins(tmp_path)
+    for text in (
+        (
+            "On 2026-12-13 the full suite, with CNS `v4.4.0` from the cns extra, was re-run on Python 3.13 as root "
+            "with every require flag set, and the tests directory has not changed since `a7fc9c1`.\n"
+        ),
+        (
+            "| Date | Commit | Stack | Result |\n|---|---|---|---|\n"
+            "| 2026-12-13 | `a7fc9c1` | CNS `v4.4.0`, Enforcer `e4d5688` | 2044 passed |\n"
+        ),
+        "| `a7fc9c1` | 2026-12-13 | with CNS | 2044 passed |\n",
+    ):
+        assert stale_pins(text, root) == [], text
+    problems = stale_pins("Enforcer, for every release that leaves the gate, is pinned at `3ff6a56` in the extra.\n", root)
+    assert len(problems) == 1 and "states Enforcer at `3ff6a56`" in problems[0], "a pin word has no distance limit"
+    problems = stale_pins("| Enforcer | the authority that decides every release at the gate | `3ff6a56` |\n", root)
+    assert len(problems) == 1, "a commit after the name in a row has no distance limit"
+
+
+def test_rule_1_each_bare_version_trigger_works_alone(tmp_path):
+    root = _pins(tmp_path)
+    for text in ("The contract layer is CNS, pinned to 4.1.0 since the move.\n", "CNS ships as `4.1.0` here.\n"):
+        problems = stale_pins(text, root)
+        assert len(problems) == 1 and "states CNS at `4.1.0`" in problems[0], text
+    assert stale_pins("CNS ships as 4.1.0 here.\n", root) == [], "no backticks, pin word or name right before it"
+
+
+def test_rule_1_a_table_row_is_one_sentence_and_code_lines_are_not_a_paragraph(tmp_path):
+    root = _pins(tmp_path)
+    problems = stale_pins("| CNS | Signs digests. Commit `3ff6a56` is what it uses. |\n", root)
+    assert len(problems) == 1 and "states CNS at `3ff6a56`" in problems[0]
+    assert stale_pins("```\nCNS signs\npinned at v4.1.0\n```\n", root) == [], "no sibling on that code line"
+
+
+def test_rule_1_i_e_and_e_g_do_not_end_a_history_sentence(tmp_path):
+    root = _pins(tmp_path)
+    for text in (
+        "History (2026-11-20): the cns job ran the old pin (i.e. CNS `v4.0.0`) and passed.\n",
+        "History (2026-11-28): CNS `v4.0.0` was used, e.g. with the Enforcer commit `3ff6a56` of that day.\n",
+    ):
+        assert stale_pins(text, root) == [], text
+    problems = stale_pins("History (2026-11-20): the old pin (i.e. CNS `v4.0.0`) passed. CNS `v4.1.0` is used.\n", root)
+    assert len(problems) == 1 and "`v4.1.0`" in problems[0]
