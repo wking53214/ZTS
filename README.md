@@ -564,17 +564,25 @@ Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.
 ## Keeping this README honest
 
 `tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
-things. First, every commit or `vX.Y.Z` tag of another wking53214 repository written after that repository's
-name in the same sentence (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/`
-actually uses. The ref belongs to the nearest repository name before it, skipping ZTS's own name. Every such
-mention is read as a current claim, whatever its tense or date, unless it is marked as history in one of two
-ways: its sentence or list item begins with `History (YYYY-MM-DD):` (with a real date), or it sits under a
-heading named exactly Changelog, History or Pin history. Second, every test count (a number followed by
-"pass" or "skip") or statement about CI being green or red needs a date, a commit ("at `6d6122d`") or a CI run
-(a run id of 9 or more digits, or an `actions/runs/` link) in the same paragraph or code block, because a bare
-number is true for one commit only. A date inside a code block anchors only the counts in that block. When it
-fails, the message names the line and says what to change. The exact rules are in the docstring at the top of
-the test.
+things. First, every commit, `vX.Y.Z` tag or bare version of another wking53214 repository that the README ties to
+that repository's name (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually
+uses. A ref belongs to the nearest repository named before it in the same sentence or table row, skipping ZTS's own
+name. A tag, or a ref just after "pin" or "pinned", may stand at any distance from the name, as may any ref in a
+table row; a bare commit in prose only within 80 characters, so a ZTS commit at the end of a long sentence stays
+ZTS's. A tag, or a ref just after "pin" or "pinned", with no name before it belongs to the repository named after
+it in the sentence or row ("`v4.4.0` of CNS") or, failing that, to the last one named earlier in the paragraph ("It
+is pinned at ..."). A bare version counts when it is in backticks, follows a pin word, or comes right after the
+name ("CNS 4.4.0"), and only for a repository pinned by tag; Enforcer is pinned by commit, so "Enforcer 0.1.0" is a
+package version. Headings are checked like any other line. Every such mention is read as a current claim, whatever
+its tense or date, unless it is marked as history in one of two ways: its sentence begins with
+`History (YYYY-MM-DD):` (the marker covers that sentence only, ending at its first full stop and space; "i.e." and
+"e.g." do not end it), or it sits under a heading named exactly Changelog, History or Pin history and its own line
+or table row carries a date. Either date must be real and not in the future. Second, every test count (a number
+followed by "pass" or "skip") or statement about CI being green or red needs a date, a commit ("at `6d6122d`", in
+backticks or with a letter a-f) or a CI run (a run id of 9 or more digits, or an `actions/runs/` link) in the same
+paragraph, heading or code block, because a bare number is true for one commit only. A date inside a code block
+anchors only the counts in that block. When it fails, the message names the line and says what to change. The exact
+rules are in the docstring at the top of the test.
 
 ---
 
