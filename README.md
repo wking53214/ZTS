@@ -6,7 +6,7 @@ output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cos
 that a cheap syntactic check rejects a payload before an expensive semantic one has to
 look at it.
 
-Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [What this is](#what-this-is).
+Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [Keeping this README honest](#keeping-this-readme-honest), [What this is](#what-this-is).
 
 ## Role Within ≡TACK
 
@@ -525,6 +525,7 @@ Numbers above are from one run on one machine. Run `zts bench` for yours.
 ## Tests
 
 ```bash
+# As of 2026-12-10: line 1 is CI run 48590555306 at cf80f1b; lines 2 and 3 were measured at 6d6122d and re-run 2026-12-10
 pytest   # 1004 pass, 47 skip with only the dev extra installed (it supplies pytest); the CI `test` job, see below
 pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the pinned Enforcer 0.1.2
 pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
@@ -559,6 +560,17 @@ authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](doc
 CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so only the root-only tests skip), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). The `test`, `cns`, `enforcer` and `production-stack` jobs each run on Python 3.11, 3.12 and 3.13. Run [48423359067](https://github.com/wking53214/ZTS/actions/runs/48423359067) on `001145a` (2026-12-09) passed every job; for current results see the [Actions page](https://github.com/wking53214/ZTS/actions).
 
 Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.md), and in `docs/`: [DEPLOYMENT](docs/DEPLOYMENT.md), [OPERATIONS](docs/OPERATIONS.md), [WIRE_FORMATS](docs/WIRE_FORMATS.md), [RELEASE_BOUNDARY](docs/RELEASE_BOUNDARY.md), [INSPECTION](docs/INSPECTION.md), [PRODUCTION_READINESS](docs/PRODUCTION_READINESS.md), [ACCEPTANCE_RECORD](docs/ACCEPTANCE_RECORD.md), [TRUST_ROOT_PROCEDURE](docs/TRUST_ROOT_PROCEDURE.md), and two dated self-assessments, [SCORECARD_v1](docs/SCORECARD_v1.md) and [BASELINE_v1](docs/BASELINE_v1.md).
+
+## Keeping this README honest
+
+`tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
+things. First, every commit or `vX.Y.Z` tag of another wking53214 repository written next to that repository's
+name (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually uses. A sentence
+that records an old pin is allowed if it says so: its paragraph carries a date (YYYY-MM-DD) and the sentence
+says the pin "was", "moved" or similar, or it sits under a Changelog or History heading. Second, every test count
+(a number followed by "pass" or "skip") or statement about CI being green or red needs a date, a commit
+("at `6d6122d`") or a CI run in the same paragraph or code block, because a bare number is true for one commit only. When it fails, the message names the
+line and says what to change. The exact rules are in the docstring at the top of the test.
 
 ---
 
