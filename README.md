@@ -86,7 +86,7 @@ No dependencies. Python 3.11+. Everything else is an optional extra, imported on
 
 | Extra | Adds | For |
 |---|---|---|
-| `cns` | CNS `v4.4.0` | the identity dock |
+| `cns` | CNS `v4.5.1` | the identity dock |
 | `enforcer` | Enforcer, pinned to a commit | the release boundary |
 | `trust` | `cryptography` | the Ed25519 grant verifier and the HTTPS status client |
 | `replay-postgres` | `psycopg[binary]` | the shared replay store (the PostgreSQL server is yours) |
@@ -193,7 +193,7 @@ tower.ledger.verify()  # (True, 'chain intact')
 
 ## How the pieces fit
 
-**CNS** ([CNS](https://github.com/wking53214/CNS), pinned `v4.4.0`, commit `3c33217`) is a neutral
+**CNS** ([CNS](https://github.com/wking53214/CNS), pinned `v4.5.1`, commit `37e336a`) is a neutral
 contract layer. It supplies the identity shape and `subject_digest`. ZTS uses only `cns.__version__`,
 `cns.gate.subject_digest` and `cns.governance.IdentityContext`. CNS decides nothing and grants
 nothing: a valid digest proves an identity is the one named, not that it may receive anything.
@@ -531,7 +531,7 @@ pytest   # 2022 pass with every extra, a PostgreSQL server and openssl, on the p
 pytest   # 1982 pass, 40 skip on Enforcer 0.1.0 (still supported; the 0.1.1 and 0.1.2 additions are skipped)
 ```
 
-The three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. Status of the two PostgreSQL counts, as of 2026-12-10 at `001145a` (the tests directory is unchanged since `6d6122d`):
+History (2026-12-09): the three counts above were re-measured 2026-12-09 at `6d6122d`, Python 3.13 (CNS `v4.4.0`; the full runs used PostgreSQL 16 and OpenSSL), and are true at that commit only. Status of the two PostgreSQL counts, as of 2026-12-10 at `001145a` (the tests directory is unchanged since `6d6122d`):
 
 - Dev extra only: CI's `test` job on main (run 48590555306 at `cf80f1b`, 2026-12-10, success) reports 1004 passed, 47 skipped on Python 3.11, 3.12 and 3.13. The 1012 passed, 39 skipped this section showed before was a local run at `6d6122d` on 2026-12-09 and is superseded by the CI figures; the tests directory has not changed between `6d6122d` and `cf80f1b`, and the 8-test difference was not investigated.
 - 2022 with every extra, PostgreSQL and openssl, Enforcer 0.1.2: re-run here on 2026-12-10, Python 3.13, as root, every require flag set: 2022 passed, none skipped. CI runs the same 2022 tests in the `production-stack` job (3.11, 3.12 and 3.13; run 48423359067 at `001145a` on 2026-12-09, success), but as an unprivileged user: 2011 passed, 11 skipped, the 11 being tests that need root and the nobody account. So CI proves 2011 passes and the 11 root-only tests are covered by the local run only.
@@ -565,14 +565,14 @@ Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.
 
 `tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
 things. First, every commit, `vX.Y.Z` tag or bare version of another wking53214 repository that the README ties to
-that repository's name (for example CNS `v4.4.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually
+that repository's name (for example CNS `v4.5.1`) must be the pin `pyproject.toml` or `.github/workflows/` actually
 uses. A ref belongs to the nearest repository named before it in the same sentence or table row, skipping ZTS's own
 name. A tag, or a ref just after "pin" or "pinned", may stand at any distance from the name, as may any ref in a
 table row; a bare commit in prose only within 80 characters, so a ZTS commit at the end of a long sentence stays
 ZTS's. A tag, or a ref just after "pin" or "pinned", with no name before it belongs to the repository named after
-it in the sentence or row ("`v4.4.0` of CNS") or, failing that, to the last one named earlier in the paragraph ("It
+it in the sentence or row ("`v4.5.1` of CNS") or, failing that, to the last one named earlier in the paragraph ("It
 is pinned at ..."). A bare version counts when it is in backticks, follows a pin word, or comes right after the
-name ("CNS 4.4.0"), and only for a repository pinned by tag; Enforcer is pinned by commit, so "Enforcer 0.1.0" is a
+name ("CNS 4.5.1"), and only for a repository pinned by tag; Enforcer is pinned by commit, so "Enforcer 0.1.0" is a
 package version. Headings are checked like any other line. Every such mention is read as a current claim, whatever
 its tense or date, unless it is marked as history in one of two ways: its sentence begins with
 `History (YYYY-MM-DD):` (the marker covers that sentence only, ending at its first full stop and space; "i.e." and
