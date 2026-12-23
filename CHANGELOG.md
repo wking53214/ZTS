@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### CNS pin v4.5.1 (2026-12-23)
+
+- The CNS pin moves from `v4.4.0` to `v4.5.1` (`37e336a9ce82f34c26e4e4d7d9ae9666596b5604`) in the `cns` and `production` extras, the docs and the tests that
+  state it. The `cns` package is the same in both but for its version string.
+
 ### The tower can hold a payload whose provenance fails (2026-12-01)
 
 - `DeterministicIntegrityTower.enforce()` takes an optional `provenance=ProvenanceRecord(...)`. When given and the

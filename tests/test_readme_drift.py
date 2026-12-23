@@ -38,7 +38,7 @@ A mention is HISTORY, and is not checked, only when it is marked as such in one 
 Either date must be a real calendar date and not after today's UTC date. Everything else is CURRENT, however
 it is worded: past tense, a date elsewhere in the paragraph or "the pin then" does not exempt a ref. So
 "History (2026-11-28): the CNS pin moved from `v4.1.0` to `v4.4.0`." is history, and "On 2026-11-28 CNS was
-pinned at `v4.1.0`." is a current claim that fails while the pin is `v4.4.0`.
+pinned at `v4.1.0`." is a current claim that fails while the pin is `v4.5.1`.
 
 Rule 2, counts and CI status. A test count ("1,181 passed", "40 skip", "3 failures") or a CI status claim
 ("CI is green", "the build is red", "all tests pass", "passed every job") must have an anchor in the same
@@ -94,7 +94,7 @@ LIBRARY: dict[str, tuple[str, ...]] = {
 #: Tags and the commits they point at, so "pinned `v4.4.0`, commit `3c33217`" can be checked offline.
 #: Verify a new entry with: git ls-remote https://github.com/wking53214/<repo> 'refs/tags/<tag>'
 KNOWN_TAG_COMMITS: dict[str, dict[str, str]] = {
-    "CNS": {"v4.4.0": "3c3321710eba7549bd13ee4c7e227399e4021722"},
+    "CNS": {"v4.4.0": "3c3321710eba7549bd13ee4c7e227399e4021722", "v4.5.1": "37e336a9ce82f34c26e4e4d7d9ae9666596b5604"},
 }
 
 #: How far after a sibling's name a commit in prose, with no pin word before it, may stand and still be its pin.
