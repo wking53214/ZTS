@@ -260,7 +260,7 @@ What is and is not true about it:
 * **Write-ahead.** The `ATTEMPT` entry must be written before any grant is requested, so
   an unwritable audit trail stops the release before anything is spent.
 * **Anchor.** A `LedgerAnchor` receives each head; `verify_anchored()` detects truncation, rollback and tail
-  replacement against it. Two real anchors ship. `Rfc3161Anchor` stamps heads with a timestamp authority
+  replacement against every head it holds, so writing on after a truncation does not clear the failure. Two real anchors ship. `Rfc3161Anchor` stamps heads with a timestamp authority
   whose signing certificate you pin, re-verifies every token on every read, stamps lazily so a slow TSA never
   stalls a ledger write, and is flushed at the end of each release; if the TSA is down the delivery stands,
   `audit_anchored` is False, `anchor_failures` counts it and `health()` turns degraded. `FileLedgerAnchor`
@@ -268,8 +268,9 @@ What is and is not true about it:
   remember your ledger, so an attacker who rewrites both the ledger and the receipts file can restore an older
   consistent pair; keep copies of the receipts where the writer cannot reach them. Tested against OpenSSL's
   independent RFC 3161 implementation, not any public TSA. If an anchor accepts a head and the file write then
-  fails, the anchor is exactly one entry ahead; that is reported, not healed, because it looks identical to a
-  removed tail.
+  fails, the anchor is exactly one entry ahead; that is reported, not healed (not by later writes either), because it looks identical to a
+  removed tail. A custom anchor needs a `history()` method for this; one with only `latest()` is checked on its
+  newest head alone, and a truncation stops showing after the next write.
 * **Not provided.** Replication, backup, retention or pruning of the ledger, rotation of the ledger key, a
   ledger shared by several hosts, a ledger on a filesystem where `flock` or `fsync` are not honored.
 * If a release is authorized inside Enforcer but ZTS stops it before delivery, the Enforcer decision record is

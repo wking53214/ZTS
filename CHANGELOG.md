@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The ledger is checked against every anchored head (2026-12-30)
+
+- `verify_anchored()` compared the chain only with the newest head the anchor held. After entries were removed, the
+  next write published a head that fitted the shortened chain and the check passed again. It now compares with every
+  head, through a new optional anchor method `history()`; `FileLedgerAnchor` and `Rfc3161Anchor` have it. A custom
+  anchor without it works as before, with the old weakness.
+- `Rfc3161Anchor` no longer counts stamps for entries the ledger has lost, which used to hide an unstamped backlog.
+- **Behaviour change:** a ledger write interrupted after the anchor accepted its head is now reported until an operator
+  settles it, not only until the next write. A ledger with such an event in its past starts failing
+  `verify_anchored()` after this upgrade. `docs/OPERATIONS.md`, section 6, says what to do. No existing test was edited.
+
 ### 13.1.0: Unicode cleanup before the checks is complete (2026-12-29)
 
 - One shared rule, `zts.invisible`, now decides which characters show nothing on screen. The intake stage, the gate
