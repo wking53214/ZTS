@@ -131,7 +131,7 @@ Enforcer's decision record.
 
 Before Enforcer sees the grant (so a failure here never spends one):
 release request present; release id and scope non-blank; Enforcer importable
-and a supported release (0.1.x); CNS importable, on a supported release, with the
+and a supported release (0.1.2 or a later 0.1.x); CNS importable, on a supported release, with the
 `IdentityContext` fields present; the identity is a real CNS `IdentityContext`;
 the docked artifact is `KNOWN`, compatible, and equals what CNS yields for the
 identity right now (subject digest and canonical representation); the envelope
@@ -274,8 +274,7 @@ What is and is not true about it:
 * **Not provided.** Replication, backup, retention or pruning of the ledger, rotation of the ledger key, a
   ledger shared by several hosts, a ledger on a filesystem where `flock` or `fsync` are not honored.
 * If a release is authorized inside Enforcer but ZTS stops it before delivery, the Enforcer decision record is
-  kept only with Enforcer 0.1.1 or later (`execute(on_allow=...)`). With 0.1.0 that entry carries ZTS's
-  reason and `authorized` but no decision record. ZTS detects which it has on every call.
+  still kept (`execute(on_allow=...)`).
 
 ## Trust, status, replay and anchor: what each component checks
 
@@ -317,7 +316,7 @@ dock refuses anything that is not a plain `X.Y.Z` string. If CNS is unavailable,
 incompatible or cannot verify the binding, a release is denied; a locally made
 identity is never substituted.
 
-Enforcer is accepted on `0.1.x` only, because it is a 0.x prototype whose minor
+Enforcer is accepted from 0.1.2 on the `0.1.x` line only, because it is a 0.x prototype whose minor
 releases may break. It is pinned in `pyproject.toml` to commit
 `e4d5688e1564d91ded7d5337e93c0b734375d073` (0.1.2, Enforcer PR #9).
 

@@ -163,16 +163,14 @@ def test_reject_all_and_fixture_identifiers_still_fail_from_the_description():
 
 
 def test_the_replay_store_probe_survives_a_description_that_is_not_a_dict():
-    assert _probe_replay_store(Claiming("nonsense"), "nonsense", True)[0].status == "UNKNOWN"
+    assert _probe_replay_store(Claiming("nonsense"), "nonsense")[0].status == "UNKNOWN"
 
 
 # ------------------------------------------------------------------- what is private
 
 
-def test_private_attributes_are_read_in_two_documented_places_only():
-    """ops.py may reach into another object's private attributes only in `_adapters` (the three Enforcer
-    adapters Enforcer does not expose) and `_sqlite_durability` (Enforcer 0.1.0, which cannot describe itself)."""
-    allowed = {"_adapters": {"_verifier", "_revalidator", "_replay_store"}, "_sqlite_durability": {"_connection"}}
+def test_ops_reads_no_private_attribute_of_another_object():
+    """Since Enforcer 0.1.2 is the oldest accepted, everything ops.py needs is public."""
     tree = ast.parse((SRC / "ops.py").read_text(encoding="utf-8"))
     offenders = []
 
@@ -187,7 +185,7 @@ def test_private_attributes_are_read_in_two_documented_places_only():
                     and len(child.args) >= 2 and isinstance(child.args[1], ast.Constant)
                     and isinstance(child.args[1].value, str) and child.args[1].value.startswith("_")):
                 hit = child.args[1].value
-            if hit is not None and hit not in allowed.get(owner or "", set()):
+            if hit is not None:
                 offenders.append((owner, hit))
             visit(child, name)
     visit(tree, None)
@@ -243,25 +241,21 @@ def test_a_description_that_is_not_a_mapping_is_treated_as_no_description():
 # ------------------------------------------- the public accessors are preferred when Enforcer has them
 
 
-def test_the_public_adapters_are_preferred_and_the_private_ones_are_the_fallback():
+def test_only_the_public_adapters_are_read():
     from zts.ops import _adapters
 
     class Both:
         verifier, revalidator, replay_store = "pub-v", "pub-r", "pub-s"
         _verifier, _revalidator, _replay_store = "priv-v", "priv-r", "priv-s"
 
-    class OldEnforcer:
+    class PrivateOnly:
         _verifier, _revalidator, _replay_store = "priv-v", "priv-r", "priv-s"
-
-    class Nothing:
-        pass
 
     def gate(e):
         return type("G", (), {"enforcer": e})()
 
     assert _adapters(gate(Both())) == ("pub-v", "pub-r", "pub-s")
-    assert _adapters(gate(OldEnforcer())) == ("priv-v", "priv-r", "priv-s")
-    assert _adapters(gate(Nothing())) == (None, None, None)
+    assert _adapters(gate(PrivateOnly())) == (None, None, None)
     assert _adapters(object()) == (None, None, None)
 
 

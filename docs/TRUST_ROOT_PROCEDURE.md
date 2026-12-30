@@ -39,12 +39,17 @@ key `revoked` in a second change.
 Speed matters more than ceremony, and revoking is the safe direction.
 
 1. Anyone in the reviewer or operator roles may open a pull request that sets the key's `status` to `revoked` and raises `serial`.
-2. One approval is enough. The check still runs. Merge and deploy at once.
-3. Within one working day, a second person reviews what was done and writes a note on the pull request. If the revocation was
-   wrong, correct it with a new, ordinary change. **Never un-revoke a key:** issue a new key. The check refuses an un-revoke.
+2. A second person approves it: the same branch protection applies, and nobody can merge their own change. The check still
+   runs. Merge and deploy at once. A revocation adds no key, so there is no new key to confirm out of band first.
+3. Within one working day, write a note on the pull request saying what was done and why. If the revocation was wrong,
+   correct it with a new, ordinary change. **Never un-revoke a key:** issue a new key. The check refuses an un-revoke.
 
-This emergency path is a policy choice: it lets one person act alone, but only to reduce trust. If you do not want that,
-require two approvals for revocation too, and accept the delay.
+So two people are needed even in an emergency (owner's decision, 2026-12-30): one stolen login cannot change which keys are
+trusted. Keep a deputy reachable for this.
+
+**If no second person can be reached, stop releases instead.** ZTS releases nothing while it cannot get an answer from the
+status service, so anyone who can stop that service can halt all releases alone. That buys time without touching the trust
+root. Start it again once the key is revoked.
 
 ## Deployment
 

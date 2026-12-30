@@ -206,7 +206,7 @@ def test_a_request_cannot_carry_both_a_proof_and_a_provider():
                        proof=b"x", proof_provider=lambda candidate: b"y")
 
 
-@pytest.mark.parametrize("version,ok", [("0.1.0", True), ("0.1.7", True), ("0.2.0", False), ("1.0.0", False),
+@pytest.mark.parametrize("version,ok", [("0.1.2", True), ("0.1.7", True), ("0.1.0", False), ("0.1.1", False), ("0.2.0", False), ("1.0.0", False),
                                          ("0.0.9", False), (None, False), ("0.1", False), (1.0, False)])
 def test_only_the_enforcer_release_line_this_was_verified_against_is_accepted(version, ok):
     assert enforcer_version_supported(version) is ok
