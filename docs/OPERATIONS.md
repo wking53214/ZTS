@@ -46,9 +46,8 @@ gate, a legacy capstone, a non-durable ledger, no anchor, no delivery confirmer,
 per-process random signature key, Enforcer's reject-everything defaults, an adapter that calls
 itself a test fixture, and an in-memory replay store. It does **not** and cannot vouch for a custom
 proof verifier, status source or replay store: those report UNKNOWN, and a deployment must review
-and exercise them itself. `enforcer_policy` reads Enforcer's own limits through its public `describe()` (0.1.1 or
-later): PASS at or below 5 min grant lifetime, 5 s clock skew and 30 s status age, UNKNOWN when any is looser (a longer
-limit widens how long a stolen or revoked grant stays usable) and UNKNOWN on Enforcer 0.1.0, which cannot report them.
+and exercise them itself. `enforcer_policy` reads Enforcer's own limits through its public `describe()`: PASS at or below 5 min grant lifetime, 5 s clock skew and 30 s status age, UNKNOWN when any is looser (a longer
+limit widens how long a stolen or revoked grant stays usable).
 
 Setting up a deployment for the first time: [DEPLOYMENT.md](DEPLOYMENT.md). It lists the components you must
 provide, the database roles and grants (checked by experiment), the files and their permissions, what each readiness
@@ -159,7 +158,7 @@ means "the result was not returned", **not** "nothing happened". Read the ledger
   grant expired longer ago than a grace period, judged by the **database's** clock (a pruning host with a fast
   clock cannot delete a live grant), with a floor of 30 s on the grace period. Keep the database and release
   hosts' clocks within seconds of each other. Pruning is safe because an expired grant is refused before the
-  store is consulted. It needs Enforcer 0.1.1 to record each grant's expiry; rows without one are never
+  store is consulted. Rows without a recorded expiry are never
   pruned. Run it with a database role that may `DELETE`; give the release hosts `INSERT`/`SELECT` only.
 
 ## 7. Incident response

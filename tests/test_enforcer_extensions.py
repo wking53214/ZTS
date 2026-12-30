@@ -1,7 +1,4 @@
-"""ZTS using Enforcer 0.1.1's additions, and still working with 0.1.0.
-
-Skips when the installed Enforcer predates them, unless ZTS_REQUIRE_ENFORCER_011=1.
-"""
+"""ZTS using Enforcer's describe(), on_allow and related additions (first released in 0.1.1)."""
 
 from __future__ import annotations
 

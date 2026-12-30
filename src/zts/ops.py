@@ -268,7 +268,7 @@ RECOMMENDED_LIMITS = {
 
 
 def _describe(gate: Any) -> dict[str, Any] | None:
-    """Enforcer's own account of how it is configured (``Enforcer.describe()``, 0.1.1 and later).
+    """Enforcer's own account of how it is configured (``Enforcer.describe()``).
 
     Identifiers, limits and the replay store's description; never the adapter objects. None when this
     Enforcer cannot describe itself or the call fails: callers must treat that as UNKNOWN.
@@ -286,20 +286,13 @@ def _describe(gate: Any) -> dict[str, Any] | None:
 def _adapters(gate: Any) -> tuple[Any, Any, Any]:
     """The verifier, status source and replay store Enforcer was built with, or None for each it will not show.
 
-    ``Enforcer.describe()`` reports identifiers and facts, not the objects. Enforcer 0.1.2 and later
-    return them through public read-only properties, and those are used when present. Enforcer 0.1.0
-    and 0.1.1 have no such property, so for those the three private attributes are read, here and
-    nowhere else. A missing attribute gives None, and the checks then say UNKNOWN, never PASS. An
-    identifier string is not enough to PASS on: a custom adapter can copy one.
+    ``Enforcer.describe()`` reports identifiers and facts, not the objects, which Enforcer returns through
+    public read-only properties. A missing property gives None, and the checks then say UNKNOWN, never PASS.
+    An identifier string is not enough to PASS on: a custom adapter can copy one.
     """
     enforcer = getattr(gate, "enforcer", None)
-
-    def first(public: Any, private: Any) -> Any:
-        return public if public is not None else private
-
-    return (first(getattr(enforcer, "verifier", None), getattr(enforcer, "_verifier", None)),
-            first(getattr(enforcer, "revalidator", None), getattr(enforcer, "_revalidator", None)),
-            first(getattr(enforcer, "replay_store", None), getattr(enforcer, "_replay_store", None)))
+    return (getattr(enforcer, "verifier", None), getattr(enforcer, "revalidator", None),
+            getattr(enforcer, "replay_store", None))
 
 
 def _probe_enforcer(gate: Any) -> list[Check]:
@@ -318,7 +311,7 @@ def _probe_enforcer(gate: Any) -> list[Check]:
         _probe_rollback(verifier),
         _probe_status(revalidator, verifier, (described or {}).get("revalidator_id")),
     ]
-    checks += _probe_replay_store(store, (described or {}).get("replay_store"), described is not None)
+    checks += _probe_replay_store(store, (described or {}).get("replay_store"))
     checks.append(_probe_policy(described))
     checks.append(_probe_reask(gate))
     checks.append(_probe_identity(getattr(gate, "identity_verifier", None)))
@@ -354,8 +347,7 @@ def _probe_reask(gate: Any) -> Check:
                                  "one round trip, not zero)")
     if flag is False:
         return Check(name, UNKNOWN, "the status source is asked once, before the grant is spent; a revocation that "
-                                    "lands before delivery is not seen (reask_status=True asks again; needs "
-                                    "Enforcer 0.1.2 or later)")
+                                    "lands before delivery is not seen (reask_status=True asks again)")
     return Check(name, UNKNOWN, "this gate does not report whether it asks the status source a second time")
 
 
@@ -363,7 +355,7 @@ def _probe_policy(described: dict[str, Any] | None) -> Check:
     name = "enforcer_policy"
     policy = (described or {}).get("policy")
     if not isinstance(policy, dict):
-        return Check(name, UNKNOWN, "this Enforcer cannot report its limits (describe() needs Enforcer 0.1.1 or later)")
+        return Check(name, UNKNOWN, "this Enforcer cannot report its limits")
     looser = []
     for key, recommended in RECOMMENDED_LIMITS.items():
         value = policy.get(key)
@@ -465,7 +457,7 @@ def _probe_status(revalidator: Any, verifier: Any, described_id: Any = None) -> 
                                 "cannot verify what it does. Review and exercise it")
 
 
-def _probe_replay_store(store: Any, described: Any = None, can_describe: bool = False) -> list[Check]:
+def _probe_replay_store(store: Any, described: Any = None) -> list[Check]:
     """``described`` is the replay store's own description from ``Enforcer.describe()``. From it only a
     FAIL or an UNKNOWN can come (a store can claim anything about itself); PASS needs the real object."""
     name = "replay_store"
@@ -495,7 +487,7 @@ def _probe_replay_store(store: Any, described: Any = None, can_describe: bool = 
             checks.append(Check("replay_store_tls", FAIL, f"sslmode={mode} to {host}: the replay database "
                                                          "connection is not verified TLS"))
         return checks
-    sqlite = _sqlite_durability(store, described, can_describe)
+    sqlite = _sqlite_durability(described)
     if sqlite is not None:
         if sqlite:
             return [Check(name, UNKNOWN, "file-backed SQLite: survives a restart on this host, but is not shared "
@@ -505,27 +497,13 @@ def _probe_replay_store(store: Any, described: Any = None, can_describe: bool = 
                                  "are the operator's to verify")]
 
 
-def _sqlite_durability(store: Any, described: Any, can_describe: bool) -> bool | None:
-    """Is this Enforcer's own SQLite replay store file-backed? None if it is not that store, or cannot be told.
-
-    Enforcer 0.1.1 says so in ``describe()``. Enforcer 0.1.0 has no ``describe()``, and in-memory
-    SQLite is exactly the configuration production must refuse, so for that release only the
-    connection is asked directly. This is a private read, kept for 0.1.0 alone.
-    """
+def _sqlite_durability(described: Any) -> bool | None:
+    """Is this Enforcer's own SQLite replay store file-backed, as ``describe()`` reports it? None if it is not
+    that store, or cannot be told."""
     if isinstance(described, dict) and described.get("kind") == "sqlite":
         durable = described.get("durable")
         return durable if isinstance(durable, bool) else None
-    if can_describe:
-        return None  # a modern Enforcer that did not describe a SQLite store: not that store
-    connection = getattr(store, "_connection", None)
-    if connection is None:
-        return None
-    try:
-        rows = connection.execute("PRAGMA database_list").fetchall()
-        files = [row[2] for row in rows if row[1] == "main"]
-    except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
-        return None
-    return bool(files and files[0])
+    return None
 
 
 def _runtime_adapters(gate: Any) -> list[Check]:

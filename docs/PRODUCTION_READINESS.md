@@ -70,7 +70,7 @@ Authorized, additive and backward compatible; merged to Enforcer `main` as PR #7
   because an expired grant is refused before the store is consulted. Rows with no recorded expiry are never
   pruned.
 
-ZTS pins Enforcer 0.1.1 and is still tested against 0.1.0 (accepted as `0.1.x`). **CNS needs no change**; its consumer table should list `cns.gate.subject_digest` for ZTS.
+ZTS pins Enforcer 0.1.2 and accepts no older one (changed 2026-12-30). **CNS needs no change**; its consumer table should list `cns.gate.subject_digest` for ZTS.
 
 ## Phase 2 adversarial audit: what it found and what was done
 

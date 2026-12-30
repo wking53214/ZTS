@@ -204,11 +204,11 @@ class ReleaseAbort(Exception):
 
 
 def enforcer_version_supported(version: Any) -> bool:
-    """Enforcer is a 0.x prototype whose minor releases may break, so only 0.1.x is accepted."""
+    """Enforcer is a 0.x prototype whose minor releases may break, so only 0.1.x from 0.1.2 is accepted."""
     if not isinstance(version, str):
         return False
     found = _ENFORCER_VERSION.fullmatch(version)
-    return found is not None and (int(found[1]), int(found[2])) == (0, 1)
+    return found is not None and (int(found[1]), int(found[2])) == (0, 1) and int(found[3]) >= 2
 
 
 def _load_enforcer() -> Any:
@@ -220,7 +220,7 @@ def _load_enforcer() -> Any:
     version = getattr(enforcer, "__version__", None)
     if not enforcer_version_supported(version):
         raise EnforcerContractError(
-            f"incompatible Enforcer version: expected 0.1.x, got {version}"
+            f"incompatible Enforcer version: expected 0.1.2 or a later 0.1.x, got {version}"
         )
     return enforcer
 
@@ -376,9 +376,6 @@ class EnforcerReleaseGate:
         if timeout is not None and (not isinstance(timeout, (int, float)) or timeout <= 0):
             raise ValueError("timeout must be a positive number of seconds, or None")
         self._policy_version = policy_version
-        # Enforcer 0.1.1 can hand us the ALLOW decision before the callback runs, so even a release that
-        # aborts after the grant is spent keeps its decision record. 0.1.0 cannot; then the record is
-        # simply absent on that path, as before.
         self._dock = dock if dock is not None else CNSDock()
         #: Bounds the proof provider and the whole Enforcer call (proof verification,
         #: status revalidation, replay consumption). None waits forever.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Enforcer 0.1.0 and 0.1.1 are no longer accepted (2026-12-30)
+
+- **Behaviour change:** the release gate accepts Enforcer 0.1.2 or a later 0.1.x. An older one is refused, as any
+  incompatible version already was. The pinned Enforcer (0.1.2) is unaffected. CI only ever installed the pin.
+- The fallbacks for the older releases are gone, including the reads of Enforcer's private attributes in `zts.ops`.
+- Tests that asserted those fallbacks or accepted 0.1.0 were changed to assert the new floor.
+
 ### Example grant issuer and status service (2026-12-30)
 
 - `examples/issuer_service/` is new: a small issuer and status service an operator can run, the two parts ZTS needs and does
