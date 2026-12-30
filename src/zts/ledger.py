@@ -62,6 +62,12 @@ class LedgerAnchor(Protocol):
     protocol provides no security by itself: an anchor the writer can rewrite
     anchors nothing. Production needs one the writer cannot (an append-only
     service, a separate trust domain). None is bundled.
+
+    An anchor may also offer ``history()``: every pair it holds, oldest first. With it the ledger is
+    checked against all of them, so a new head cannot cover up a chain that lost an older one. An
+    anchor without it is checked on ``latest`` alone: once entries were removed and the ledger has
+    written again, the newest head fits the shortened chain and nothing shows. Both bundled anchors
+    offer it.
     """
 
     def publish(self, sequence: int, head: str) -> None: ...
@@ -256,30 +262,37 @@ class ValLedger:
         if behind is None:
             return None
         try:
-            with self._lock:
-                if self._store is not None:
-                    with self._exclusive():
-                        self._entries.extend(self._store.read_new(self.head, len(self._entries)))
-                if not self._entries:
-                    return None
-                newest = self._entries[-1]
-            reason = behind(newest.sequence)
+            reason, newest = self._ask_behind(behind)
             if reason is not None and catch_up:
                 # Guarded: an anchor is present (it supplied `behind`), and catch_up is an optional
                 # extension of LedgerAnchor; an anchor without it raises here, which the except
                 # below turns into "unverifiable" (fail closed).
                 self._anchor.catch_up(newest.sequence, newest.digest)  # type: ignore[union-attr]
-                reason = behind(newest.sequence)
+                reason, _ = self._ask_behind(behind)
             return reason
         except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return "unverifiable"
 
+    def _ask_behind(self, behind: Any) -> tuple[str | None, Any]:
+        """The anchor's answer about the newest entry, and that entry. One step under the lock: a write
+        in between would make a stamp for the new entry look like one for an entry the ledger lost."""
+        with self._lock:
+            if self._store is not None:
+                with self._exclusive():
+                    self._entries.extend(self._store.read_new(self.head, len(self._entries)))
+            if not self._entries:
+                return None, None
+            return behind(self._entries[-1].sequence), self._entries[-1]
+
     def verify_anchored(self) -> tuple[bool, str]:
-        """Walk the chain, then compare it with the head the anchor retained.
+        """Walk the chain, then compare it with every head the anchor retained.
 
         Fails when there is no anchor, when the anchor holds nothing for a
-        non-empty ledger, or when the chain no longer contains the anchored
-        entry at the anchored position. That catches truncation and
+        non-empty ledger, or when the chain no longer contains an anchored
+        entry at its anchored position. Later writes do not clear that: the
+        older heads still contradict the chain. (An anchor without ``history``
+        can only be checked on its latest head; see :class:`LedgerAnchor`.)
+        That catches truncation and
         replacement for as long as the anchor itself is out of the writer's
         reach. It does not catch entries appended after the last publish by a
         writer that skips the anchor, and it proves nothing about an anchor
@@ -291,7 +304,12 @@ class ValLedger:
         if not ok:
             return False, reason
         try:
-            latest = self._anchor.latest()
+            history = getattr(self._anchor, "history", None)
+            if history is not None:
+                heads = list(history())
+            else:
+                only = self._anchor.latest()
+                heads = [] if only is None else [only]
         except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return False, "anchor unavailable"
         with self._lock:
@@ -299,15 +317,19 @@ class ValLedger:
                 with self._exclusive():
                     self._entries.extend(self._store.read_new(self.head, len(self._entries)))
             entries = list(self._entries)
-        if latest is None:
+        if not heads:
             return (False, "anchor holds no head") if entries else (True, "empty ledger, empty anchor")
-        sequence, head = latest
+        sequence, head = heads[-1]
         if isinstance(sequence, int) and sequence == len(entries):
             return False, "anchor is one entry ahead of the chain: truncated, or a write was interrupted"
         if not isinstance(sequence, int) or sequence < 0 or sequence >= len(entries):
             return False, "chain is shorter than the anchored head: truncated"
         if entries[sequence].digest != head:
             return False, "anchored head not found at its position: chain replaced"
+        for sequence, head in heads[:-1]:
+            if not isinstance(sequence, int) or not 0 <= sequence < len(entries) or entries[sequence].digest != head:
+                return False, (f"the head anchored for entry {sequence} is not in the chain: "
+                               "truncated or replaced since, or that write was interrupted")
         return True, "chain intact and contains the anchored head"
 
     def to_jsonl(self) -> str:
