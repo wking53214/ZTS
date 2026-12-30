@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### 13.1.0: Unicode cleanup before the checks is complete (2026-12-29)
+
+- One shared rule, `zts.invisible`, now decides which characters show nothing on screen. The intake stage, the gate
+  fold and the leakage check all use it; before, each had its own shorter list. The README section "Characters that
+  show nothing on screen" lists the families, the accepted side effects and the known limits.
+- Five blank characters are delivered as a plain space. When a text holds hidden or blank characters, the override
+  gate and the leakage check also read it with the blanks removed and with a gap where removing a
+  character ran two things together, and a hit in any copy holds the payload.
+- Delivered text changes for input that holds these characters, hence the minor version. Plain text is unchanged.
+- `ZeroTrustSieve.run()` takes an optional `original=`, the text before intake. The tower passes it.
+- Tests: `tests/test_invisible_characters.py`, which includes a walk over every code point Python marks as control,
+  format, private-use or unassigned. No existing test was edited.
+
 ### CNS pin v4.5.1 (2026-12-23)
 
 - The CNS pin moves from `v4.4.0` to `v4.5.1` (`37e336a9ce82f34c26e4e4d7d9ae9666596b5604`) in the `cns` and `production` extras, the docs and the tests that

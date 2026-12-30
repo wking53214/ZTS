@@ -12,8 +12,10 @@ Design rules:
   - Card numbers must pass the Luhn checksum. Random digit runs, phone numbers,
     and order numbers are not flagged.
   - The check reads a folded copy of the text (compatibility forms such as
-    fullwidth letters and colons become plain ones, invisible format
-    characters are dropped). Offsets still point into the text as given.
+    fullwidth letters and colons become plain ones, characters that show nothing
+    on screen are dropped). Offsets still point into the text as given.
+  - Text that holds a blank (see zts.invisible) is read twice, with the blanks as
+    spaces and with the blanks removed. A hit in either copy counts.
 
 What it covers and what it does not is listed in README.md under "The leakage
 check". It is a pattern check: a secret in a format it does not know passes.
@@ -25,6 +27,7 @@ import re
 import unicodedata
 from typing import Final
 
+from .invisible import BLANKS, visible
 from .result import Flag
 
 #: Characters accepted between the digits of a card number: a space, a tab, a dot, a
@@ -138,30 +141,52 @@ def _mask_card(digits: str) -> str:
     return "*" * (len(digits) - 4) + digits[-4:]
 
 
-def _fold(text: str) -> tuple[str, list[int]]:
+def _fold(text: str, blank: str = " ") -> tuple[str, list[int]]:
     """Return a matching copy of `text` and, for each of its characters, the index it came from.
 
     Each character is folded on its own with NFKC, so fullwidth letters, digits and
     colons, mathematical letters and no-break spaces become their plain forms.
-    Invisible format characters are dropped. The text itself is not changed.
+    A symbol with a slash or accent of its own is split first ("not equal" is read as
+    "="), so a mark on a symbol hides nothing. Characters that show nothing on screen are
+    dropped, and each blank becomes `blank`. The text itself is not changed.
     """
+    chars: list[str] = []
+    source: list[int] = []
+    for index, char in enumerate(text):
+        folded = unicodedata.normalize("NFKC", char)
+        if not folded.isalpha():
+            folded = unicodedata.normalize("NFD", folded)
+        chars.extend(folded)
+        source.extend([index] * len(folded))
     out: list[str] = []
     origin: list[int] = []
-    for index, char in enumerate(text):
-        if unicodedata.category(char) == "Cf":
-            continue
-        folded = unicodedata.normalize("NFKC", char)
-        out.append(folded)
-        origin.extend([index] * len(folded))
+    for char, index, keep in zip(chars, source, visible("".join(chars)), strict=True):
+        piece = blank if char in BLANKS else char
+        if keep and piece:
+            out.append(piece)
+            origin.append(index)
     return "".join(out), origin
+
+
+def merge_flags(flags: list[Flag], more: list[Flag]) -> list[Flag]:
+    """`flags` plus each flag of `more` that reports something not reported yet."""
+    seen = {(f.code, f.evidence) for f in flags}
+    return flags + [f for f in more if (f.code, f.evidence) not in seen]
 
 
 def leakage_flags(text: str) -> list[Flag]:
     """Return review flags for card numbers and credentials in `text`.
 
-    Capped at MAX_FLAGS so a pathological payload cannot flood the result.
+    Capped at MAX_FLAGS per copy read, so a pathological payload cannot flood the result.
     """
-    folded, origin = _fold(text)
+    flags = _scan(text, *_fold(text))
+    if not BLANKS.isdisjoint(text):
+        flags = merge_flags(flags, _scan(text, *_fold(text, blank="")))
+    return flags
+
+
+def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
+    """The patterns, run on one folded copy of `text`."""
     flags: list[Flag] = []
     #: Spans already flagged as a credential, so one secret is reported once.
     taken: list[tuple[int, int]] = []

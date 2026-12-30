@@ -44,7 +44,7 @@ process. See "Guarantees NOT provided" below.
                     [ INGESTION PERIMETER ]
                               │
          ┌────────────────────▼────────────────────┐
-         │ LC   Logic Cornerstone                  │  normalize, strip control chars
+         │ LC   Logic Cornerstone                  │  normalize, strip hidden chars
          └────────────────────┬────────────────────┘
                               │
          ┌────────────────────▼────────────────────┐
@@ -126,7 +126,7 @@ Two limits of the filters were found on 2026-11-18 (EXECUTED) and fixed on 2026-
   returned `'The patient be allergic to penicillin.'`. G3 now reports a hedge and leaves it in the text, the way G2
   already did, so the sentence keeps its doubt and the finding still lowers the score. Puffery is still removed.
 - **Zero-width characters and lookalike letters used to hide a word from the gates.** The gates now read a copy of
-  the text with invisible format characters removed and with Cyrillic or Greek lookalike letters folded to Latin
+  the text with characters that show nothing on screen removed and with Cyrillic or Greek lookalike letters folded to Latin
   inside words that also hold a Latin letter. Ordinary Cyrillic or Greek words are untouched. Still open: a word made
   only of lookalikes (a lone Greek capital iota for "I") is not folded, and the word lists are still fixed English.
   Flattery outside the ten listed phrases is not seen: "Great question! You're absolutely right." audits `clean`.
@@ -142,7 +142,7 @@ accent hid a hedge from G3, and a line break, tab or no-break space inside "as a
 
 - **Delivered text is normalized.** The text the gates read is the text that is delivered, so it now
   arrives with compatibility forms folded (fullwidth and mathematical letters become plain ones, ligatures
-  such as "ﬁ" are split, a no-break space becomes a space), invisible format characters removed,
+  such as "ﬁ" are split, a no-break space becomes a space), characters that show nothing on screen removed (next section),
   lookalike letters folded as above, and accent marks on Latin letters dropped ("café" arrives as
   "cafe"). Marks in other scripts (Hindi, Arabic, Greek, Cyrillic) are kept, because there they are part
   of the spelling. Compatibility folding also changes some symbols: "m²" becomes "m2", "™"
@@ -428,6 +428,41 @@ G4 is listed as enforced on `ops` and `legal`, but it only blocks where it has h
 An advisory gate still records its findings. A profile that declines to block
 on something still tells you about it.
 
+## Characters that show nothing on screen
+
+One rule (`src/zts/invisible.py`) is used by the intake stage, the gates and the leakage check, and the cleaned
+text is what is delivered.
+
+- **Always removed:** every control character except line break and tab; format, private-use and unassigned
+  characters; variation selectors; the combining joiner; the Mongolian and Khmer zero-width marks; and any
+  accent-style mark that sits on a digit, symbol, punctuation mark or space instead of on a letter.
+- **Delivered as a plain space:** five blanks that some screens draw as a gap and others as nothing (U+115F,
+  U+1160, U+3164, U+FFA0, U+2800).
+- **Read more than one way:** when a text holds any of these, the override gate and the leakage check also read
+  it with the blanks removed, and with a gap where removing a character ran two things together. A hit
+  in any copy holds the payload. The position reported for such a hit counts in the copy where it was seen, which
+  can differ from the delivered text by the characters removed. Text that holds any of them, or any character
+  outside plain ASCII, takes longer to check.
+
+Accepted side effects on delivered text:
+
+- Some emoji show in plain style, and keycap emoji lose their box.
+- Icon fonts lose the icons they keep in private-use characters.
+- Marks on digits and symbols in math notation are dropped (the bar over a repeating decimal, for example). A sign
+  that has a character of its own, such as "≠", is kept (one rare logic sign, U+2ADC, is not). The leakage check
+  reads "≠" as "=", so "password ≠ ..." with a value after it is held.
+- Stand-alone accent signs, such as "´" and "¯", arrive as a space.
+- A soft hyphen inside a longer word can cause a hold when what follows it reads as a credential name.
+- The old next-line control (U+0085) is removed like the others, not turned into a line break.
+- A character newer than the Python version in use counts as unassigned and is removed, a new emoji included.
+
+Known limits:
+
+- Two blank characters mixed in one phrase, one as a word gap and one inside a word, can still pass, whether they
+  are different characters or the same one twice. So can some mixes of removed characters that replace the real
+  spaces in a phrase: the delivered text then shows the words run together, and the patterns do not match them.
+- Visible tricks, such as a zero typed for the letter o, are not covered.
+
 ## The leakage check
 
 Separate from the gates, every profile runs a leakage check on the text the gates produced
@@ -439,7 +474,7 @@ never rewrites or redacts the text, and its flag never contains the secret: a ca
 four digits, a credential only its name.
 
 It reads a folded copy of the text, so fullwidth letters, digits and colons, mathematical letters,
-no-break spaces and invisible format characters do not hide a match.
+no-break spaces and characters that show nothing on screen do not hide a match.
 
 What it catches:
 
