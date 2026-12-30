@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### CNS 5.0.0 is accepted and pinned (2026-12-30)
+
+- The dock accepts CNS major 5 and the CNS pin moves from `v4.5.1` to `v5.0.0` (`728eda653956865dd3032104d355780191fae8de`). Every breaking
+  change in 5.0.0 is in `cns_composition`, which ZTS does not import; the `cns` package is the same but for its version.
+- `tests/test_cns_version_rule.py` now expects 5.0.0 and 5.1.0 to be accepted and 6.0.0 and 6.1.0 to be refused;
+  `tests/test_release_boundary.py` uses 6.0.0 as its unaccepted major.
+
 ### Enforcer 0.1.0 and 0.1.1 are no longer accepted (2026-12-30)
 
 - **Behaviour change:** the release gate accepts Enforcer 0.1.2 or a later 0.1.x. An older one is refused, as any

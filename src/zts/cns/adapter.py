@@ -11,7 +11,7 @@ from .translation import ADAPTER_VERSION, make_unavailable_artifact, translate_i
 # CNS_CONTRACT_VERSION is the CNS release this seam was first frozen and
 # verified against (tag v2.3.0, commit 41592fb7b6735abe140f745353c09ba3eed8e7a2),
 # and the oldest release the dock accepts. It is not the pin: pyproject.toml
-# pins CNS v4.5.1 (see the major 4 note below). CNS adds a field only with a default in a minor
+# pins CNS v5.0.0 (see the major 5 note below). CNS adds a field only with a default in a minor
 # release and removes or renames one only in a new major release (the
 # VERSIONING note in cns/__init__.py), and validate_contract checks the
 # IdentityContext fields themselves. So any release of an accepted major version
@@ -31,8 +31,12 @@ from .translation import ADAPTER_VERSION, make_unavailable_artifact, translate_i
 # one breaking change: subject_digest refuses a Mapping that is not a dict and
 # a non-text Sequence that is not a list or tuple. The dock hands CNS a dict
 # whose roles are a list, so it is unaffected.
+#
+# Major 5 was accepted when ZTS moved its pin to v5.0.0. Every breaking change in
+# its release note is in cns_composition, which ZTS does not import; the cns
+# package is the same as in 4.5.1 but for its version string.
 CNS_CONTRACT_VERSION = "2.3.0"
-CNS_ACCEPTED_MAJORS = (2, 3, 4)
+CNS_ACCEPTED_MAJORS = (2, 3, 4, 5)
 
 
 def cns_version_supported(version: Any) -> bool:
