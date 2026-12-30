@@ -246,6 +246,35 @@ def test_rewriting_the_tail_is_caught(tsa, tmp_path):
     assert ok is False and "replaced" in reason
 
 
+def test_writing_and_stamping_on_after_a_truncation_does_not_make_it_verify_again(tsa, tmp_path):
+    anchored_ledger(tsa, tmp_path)
+    p = tmp_path / "l.jsonl"
+    p.write_bytes(b"".join(p.read_bytes().splitlines(keepends=True)[:-3]))
+    victim = reopen(tsa, tmp_path)
+    for i in range(5):
+        victim.log("T", "OK", f"after {i}")
+    assert victim.anchor.latest() == (7, victim.head), "the newest genuine timestamp fits the shortened chain"
+    ok, reason = victim.verify_anchored()
+    assert ok is False and "truncated or replaced" in reason
+
+
+def test_older_receipts_still_count_after_the_tsa_changes_its_certificate(tsa, tmp_path):
+    anchored_ledger(tsa, tmp_path, 3)
+    new = Tsa(tmp_path, "rotated")
+    try:
+        anchor = Rfc3161Anchor(new.url, [new.pem.read_bytes()], tmp_path / "receipts.jsonl", min_interval=0)
+        ledger = ValLedger(key=KEY, store=FileLedgerStore(tmp_path / "l.jsonl"), anchor=anchor)
+        ledger.log("T", "OK", "stamped by the new certificate")
+        assert ledger.verify_anchored()[0] is True, "receipts from the old certificate are no reason to fail"
+        del ledger._entries[1:]
+        ledger._store = None
+        for i in range(3):
+            ledger.log("T", "OK", f"rewritten {i}")
+        assert ledger.verify_anchored()[0] is False, "but they still contradict a chain that lost their entries"
+    finally:
+        new.close()
+
+
 def test_a_forged_or_edited_receipt_does_not_verify(tsa, tmp_path):
     ledger, a = anchored_ledger(tsa, tmp_path, 3)
     p = tmp_path / "receipts.jsonl"

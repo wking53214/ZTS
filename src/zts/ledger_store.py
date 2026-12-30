@@ -247,7 +247,7 @@ def _check_link(entry: LedgerEntry, previous: str, expected_sequence: int) -> No
 
 
 class FileLedgerAnchor:
-    """Records the latest ``(sequence, head)`` in its own file, fsynced.
+    """Appends each ``(sequence, head)`` to its own file, fsynced.
 
     Whether this anchors anything depends on where the file lives. On the same
     volume and account as the ledger it adds a second copy to rewrite, not
@@ -271,12 +271,17 @@ class FileLedgerAnchor:
                 raise LedgerStoreError("the anchor could not be written durably") from exc
 
     def latest(self) -> tuple[int, str] | None:
-        """The last complete line. An unfinished final line was never acknowledged and is ignored."""
+        """The last complete line, or None if there is none."""
+        heads = self.history()
+        return heads[-1] if heads else None
+
+    def history(self) -> list[tuple[int, str]]:
+        """Every complete line, oldest first. An unfinished final line was never acknowledged and is ignored."""
         with _Locked(self._fd):
             data = _read_from(self._fd, 0)
         if data and not data.endswith(b"\n"):
             data = data[: data.rfind(b"\n") + 1]
-        last: tuple[int, str] | None = None
+        heads: list[tuple[int, str]] = []
         for line in data.splitlines():
             try:
                 raw: dict[str, Any] = json.loads(line)
@@ -285,8 +290,8 @@ class FileLedgerAnchor:
                 raise LedgerCorruptionError("the anchor file holds a line that does not parse") from exc
             if not isinstance(sequence, int) or not isinstance(head, str):
                 raise LedgerCorruptionError("the anchor file holds a malformed record")
-            last = (sequence, head)
-        return last
+            heads.append((sequence, head))
+        return heads
 
     def close(self) -> None:
         if self._fd >= 0:

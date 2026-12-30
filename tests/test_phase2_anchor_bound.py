@@ -208,6 +208,31 @@ def test_an_anchor_that_cannot_be_asked_counts_as_behind_not_as_fine():
     assert ledger.anchor_behind() == "unverifiable"
 
 
+def test_stamps_for_entries_the_ledger_lost_do_not_hide_the_backlog(tsa, tmp_path):
+    """Truncate a stamped ledger, take the TSA away and write on: the old, higher stamp covers none of it."""
+    net = Reachable()
+
+    def reopen():
+        anchor = Rfc3161Anchor(tsa.url, [tsa.pem.read_bytes()], tmp_path / "r.jsonl", transport=net,
+                               min_interval=0, timeout=2.0, max_unanchored_entries=5, max_unanchored_age=None)
+        return ValLedger(key=b"l" * 32, store=FileLedgerStore(tmp_path / "l.jsonl"), anchor=anchor)
+
+    ledger = reopen()
+    for i in range(20):
+        ledger.log("T", "OK", str(i))
+    assert ledger.anchor_behind() is None
+    net.up = False
+    rows = (tmp_path / "l.jsonl").read_bytes().splitlines(keepends=True)
+    (tmp_path / "l.jsonl").write_bytes(b"".join(rows[:4]))
+    victim = reopen()
+    assert victim.anchor_behind() is None, "the four entries left are stamped"
+    for i in range(6):
+        victim.log("T", "OK", f"unstamped {i}")
+    assert victim.anchor_behind() == "entries"
+    net.up = True
+    assert victim.anchor_behind() is None, "and it still lifts when the TSA answers"
+
+
 def test_an_eager_anchor_has_no_backlog_to_bound():
     class Eager:
         def publish(self, sequence, head):

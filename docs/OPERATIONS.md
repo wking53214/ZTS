@@ -139,7 +139,11 @@ means "the result was not returned", **not** "nothing happened". Read the ledger
   mismatch, makes the open fail and is **not** repaired, because tampering looks the same.
 * **After an unclean stop** run `ledger.verify_anchored()`. "Anchor is one entry ahead" means a
   write was interrupted after the anchor accepted a head, or the tail was removed; ZTS does not
-  guess which. Compare with `<ledger>.torn` and the logs, then decide.
+  guess which. Compare with `<ledger>.torn` and the logs, then decide. Writing on does not clear it: the check
+  covers every head the anchor holds, so the lost one is still reported ("the head anchored for entry N is not
+  in the chain") and `health()` stays degraded. If you conclude the write was interrupted, stop the service, move the
+  anchor file (or the receipts) aside and keep it as evidence, and start again: the next entry opens a new one,
+  which vouches only for the ledger as it then stands. Never do this to silence an alarm you have not explained.
 * **Restoring** the replay database from an old backup re-opens every grant spent since. Treat a
   restore as a security event; wait out the grant lifetime (Enforcer's default maximum is 5
   minutes) before accepting releases, or restore from a backup newer than that.
@@ -177,7 +181,9 @@ reconciliation entry referencing the release id; do not edit existing entries.
 **Ledger integrity alert.** If the chain fails: someone or something modified the file; stop
 releasing (`close()`), preserve the file, restore from backup, and verify against the anchor. If
 only the anchor check fails, compare lengths: shorter ledger means truncation or rollback; an
-anchor one ahead means an interrupted write.
+anchor one ahead means an interrupted write or one removed entry. "The head anchored for entry N is not in the
+chain" means that happened at N earlier and the ledger has written on since: several such heads, from N up,
+mean truncation or rollback; a single one may be an interrupted write.
 
 **A slow or stalled endpoint.** The status client and the timestamp client each give up when their `timeout`
 is up for the WHOLE exchange (handshake, request and response), whatever the server does in between; a server

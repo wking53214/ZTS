@@ -322,6 +322,7 @@ class Rfc3161Anchor:
         ``failures`` and reported by ``last_error``. Use :meth:`flush` where a failure must be seen.
         """
         with self._lock:
+            self._forget_stamps_past(sequence - 1)
             self._pending = (sequence, head)
             if self._pending_since is None:
                 self._pending_since = time.monotonic()
@@ -382,6 +383,7 @@ class Rfc3161Anchor:
         are not covered by any timestamp, so removing them would go unnoticed.
         """
         with self._lock:
+            self._forget_stamps_past(head_sequence)
             waiting = head_sequence - self._stamped_seq
             if waiting <= 0:
                 self._pending_since = None
@@ -393,6 +395,20 @@ class Rfc3161Anchor:
             if self._max_age is not None and time.monotonic() - self._pending_since > self._max_age:
                 return "age"
             return None
+
+    def _forget_stamps_past(self, newest: int) -> None:
+        """Stop counting stamps for entries the ledger does not have (its newest is ``newest``).
+
+        Such a stamp belongs to entries that were removed, or to a write that never finished. It covers
+        nothing in the ledger, and counting it would hide the backlog until the ledger had grown past it.
+        Called with the lock held.
+        """
+        if self._stamped_seq <= newest:
+            return
+        try:
+            self._stamped_seq = max((r["sequence"] for r in self._read() if r["sequence"] <= newest), default=-1)
+        except Exception:  # noqa: BLE001 - unreadable receipts cover nothing (verify_anchored reports them)
+            self._stamped_seq = -1
 
     def catch_up(self, head_sequence: int, head: str) -> None:
         """Try to stamp ``head`` now, unless a try was made less than ``min_interval`` ago.
@@ -433,6 +449,18 @@ class Rfc3161Anchor:
             return None
         sequence, head, _ = self._verified(receipts[-1])
         return sequence, head
+
+    def history(self) -> list[tuple[int, str]]:
+        """Every receipt's ``(sequence, head)``, oldest first. Only the newest is re-verified.
+
+        The older ones are there to contradict a chain that lost them, and need no signature for that:
+        whoever could edit one could as well delete it. Checking them would also fail every ledger older
+        than the TSA's current certificate. :meth:`verify_all` checks them all.
+        """
+        receipts = self._read()
+        if receipts:
+            self._verified(receipts[-1])
+        return [(r["sequence"], r["head"]) for r in receipts]
 
     def verify_all(self) -> list[tuple[int, str, datetime]]:
         """Re-verify every receipt. Raises LedgerCorruptionError on the first bad one."""

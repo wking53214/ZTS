@@ -227,6 +227,31 @@ def test_rewriting_the_tail_into_another_valid_chain_is_caught(tmp_path):
     assert ok is False and "replaced" in reason
 
 
+@pytest.mark.parametrize("dropped,rewritten", [(1, 1), (1, 5), (3, 1), (3, 3), (3, 8)])
+def test_writing_on_after_a_truncation_does_not_make_it_verify_again(tmp_path, dropped, rewritten):
+    """Each new entry publishes a head that fits the shortened chain. The older heads still do not fit."""
+    ledger, anchor = anchored(tmp_path)
+    path = tmp_path / "ledger.jsonl"
+    Path(path).write_bytes(b"".join(lines(path)[:-dropped]))
+    victim = open_ledger(path, FileLedgerAnchor(tmp_path / "anchor.jsonl"))
+    assert victim.verify_anchored()[0] is False
+    fill(victim, rewritten)
+    ok, reason = victim.verify_anchored()
+    assert ok is False and "truncated or replaced" in reason
+    again = open_ledger(path, FileLedgerAnchor(tmp_path / "anchor.jsonl"))
+    assert again.verify()[0] is True and again.verify_anchored()[0] is False, "nor does a restart"
+
+
+def test_appending_a_matching_head_to_the_anchor_does_not_excuse_a_rewritten_ledger(tmp_path):
+    ledger, anchor = anchored(tmp_path, 4)
+    path = tmp_path / "ledger.jsonl"
+    Path(path).unlink()
+    forged = fill(open_ledger(path), 6)  # a different chain, valid by itself, that never went to the anchor
+    anchor.publish(5, forged.head)
+    victim = open_ledger(path, FileLedgerAnchor(tmp_path / "anchor.jsonl"))
+    assert victim.verify()[0] is True and victim.verify_anchored()[0] is False
+
+
 def test_an_anchor_that_is_missing_or_empty_for_a_nonempty_ledger_fails(tmp_path):
     ledger, anchor = anchored(tmp_path)
     open(tmp_path / "anchor.jsonl", "wb").close()
@@ -258,6 +283,28 @@ def test_the_anchor_one_ahead_after_an_interrupted_write_is_reported_not_healed(
     monkeypatch.undo()
     ok, reason = ledger.verify_anchored()
     assert ok is False and "one entry ahead" in reason
+
+
+def test_an_interrupted_write_stays_reported_after_the_next_one(tmp_path, monkeypatch):
+    """It looks the same as an entry removed from the tail, so ZTS does not settle it by writing on. The
+    operator does, by filing the old anchor away and starting a new one (docs/OPERATIONS.md, section 6)."""
+    ledger, anchor = anchored(tmp_path, 3)
+
+    def die(entry):
+        raise LedgerStoreError("crash after the anchor published")
+
+    monkeypatch.setattr(ledger._store, "append", die)
+    with pytest.raises(LedgerStoreError):
+        ledger.log("T", "OK", "interrupted")
+    monkeypatch.undo()
+    ledger.log("T", "OK", "the next write works")
+    ok, reason = ledger.verify_anchored()
+    assert ok is False and "entry 3 " in reason and "interrupted" in reason
+
+    (tmp_path / "anchor.jsonl").rename(tmp_path / "anchor.old.jsonl")
+    settled = open_ledger(tmp_path / "ledger.jsonl", FileLedgerAnchor(tmp_path / "anchor.jsonl"))
+    settled.log("T", "OK", "anchored in the new file")
+    assert settled.verify_anchored()[0] is True
 
 
 def test_an_anchor_that_refuses_stops_the_durable_write(tmp_path):
