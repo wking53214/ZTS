@@ -27,7 +27,7 @@ import re
 import unicodedata
 from typing import Final
 
-from .invisible import BLANKS, visible
+from .invisible import BLANKS, has_blank, visible
 from .result import Flag
 
 #: Characters accepted between the digits of a card number: a space, a tab, a dot, a
@@ -141,14 +141,15 @@ def _mask_card(digits: str) -> str:
     return "*" * (len(digits) - 4) + digits[-4:]
 
 
-def _fold(text: str, blank: str = " ") -> tuple[str, list[int]]:
+def _fold(text: str, *, keep_blanks: bool = True) -> tuple[str, list[int]]:
     """Return a matching copy of `text` and, for each of its characters, the index it came from.
 
     Each character is folded on its own with NFKC, so fullwidth letters, digits and
     colons, mathematical letters and no-break spaces become their plain forms.
     A symbol with a slash or accent of its own is split first ("not equal" is read as
     "="), so a mark on a symbol hides nothing. Characters that show nothing on screen are
-    dropped, and each blank becomes `blank`. The text itself is not changed.
+    dropped, and so is each blank unless `keep_blanks`, which reads it as the space or line break
+    it is delivered as. The text itself is not changed.
     """
     chars: list[str] = []
     source: list[int] = []
@@ -161,10 +162,10 @@ def _fold(text: str, blank: str = " ") -> tuple[str, list[int]]:
     out: list[str] = []
     origin: list[int] = []
     for char, index, keep in zip(chars, source, visible("".join(chars)), strict=True):
-        piece = blank if char in BLANKS else char
-        if keep and piece:
+        piece = (BLANKS[char] if keep_blanks else "") if char in BLANKS else char
+        if keep:
             out.append(piece)
-            origin.append(index)
+            origin.extend([index] * len(piece))
     return "".join(out), origin
 
 
@@ -180,8 +181,8 @@ def leakage_flags(text: str) -> list[Flag]:
     Capped at MAX_FLAGS per copy read, so a pathological payload cannot flood the result.
     """
     flags = _scan(text, *_fold(text))
-    if not BLANKS.isdisjoint(text):
-        flags = merge_flags(flags, _scan(text, *_fold(text, blank="")))
+    if has_blank(text):
+        flags = merge_flags(flags, _scan(text, *_fold(text, keep_blanks=False)))
     return flags
 
 
