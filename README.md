@@ -436,10 +436,12 @@ text is what is delivered.
 - **Always removed:** every control character except line break and tab; format, private-use and unassigned
   characters; variation selectors; the combining joiner; the Mongolian and Khmer zero-width marks; and any
   accent-style mark that sits on a digit, symbol, punctuation mark or space instead of on a letter.
-- **Delivered as a plain space:** five blanks that some screens draw as a gap and others as nothing (U+115F,
-  U+1160, U+3164, U+FFA0, U+2800).
+- **Delivered as a plain space:** nine blanks that some screens draw as a gap and others as nothing (U+115F,
+  U+1160, U+3164, U+FFA0, U+2800, U+FFFC, U+1D159, U+13441, U+13442).
+- **Delivered as line breaks:** the line separator (U+2028) as one, the paragraph separator (U+2029) as a blank
+  line.
 - **Read more than one way:** when a text holds any of these, the override gate and the leakage check also read
-  it with the blanks removed, and with a gap where removing a character ran two things together. A hit
+  it with the blanks and separators removed, and with a gap where removing a character ran two things together. A hit
   in any copy holds the payload. The position reported for such a hit counts in the copy where it was seen, which
   can differ from the delivered text by the characters removed. Text that holds any of them, or any character
   outside plain ASCII, takes longer to check.
@@ -451,17 +453,23 @@ Accepted side effects on delivered text:
 - Marks on digits and symbols in math notation are dropped (the bar over a repeating decimal, for example). A sign
   that has a character of its own, such as "≠", is kept (one rare logic sign, U+2ADC, is not). The leakage check
   reads "≠" as "=", so "password ≠ ..." with a value after it is held.
+- U+FFFC sometimes marks where an image or other object sat in copied text. That mark arrives as a space.
+- A blank or a separator with no space beside it can cause a hold on clean text, because one copy joins what stands
+  on its two sides: a line that ends in "must" followed by one that starts with "not override", or a short value
+  followed by a label. An ordinary line break does not do this.
 - Stand-alone accent signs, such as "´" and "¯", arrive as a space.
 - A soft hyphen inside a longer word can cause a hold when what follows it reads as a credential name.
 - The old next-line control (U+0085) is removed like the others, not turned into a line break.
-- A character newer than the Python version in use counts as unassigned and is removed, a new emoji included.
+- A character newer than the Python version in use counts as unassigned and is removed, a new emoji included. On
+  Python 3.11 that covers the two hieroglyph blanks above.
 
 Known limits:
 
 - Two blank characters mixed in one phrase, one as a word gap and one inside a word, can still pass, whether they
   are different characters or the same one twice. So can some mixes of removed characters that replace the real
   spaces in a phrase: the delivered text then shows the words run together, and the patterns do not match them.
-- Visible tricks, such as a zero typed for the letter o, are not covered.
+- Visible tricks, such as a zero typed for the letter o, are not covered. Nor is the Ogham space mark (U+1680),
+  which most fonts draw as a short line.
 
 ## The leakage check
 
