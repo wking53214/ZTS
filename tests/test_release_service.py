@@ -389,7 +389,7 @@ def test_a_busy_answer_is_read_even_when_the_service_hangs_up_before_the_probe_s
     pytest.fail("could not hold both slots long enough to probe them")
 
 
-@pytest.mark.skipif(os.getuid() != 0 or not pwd.getpwnam("nobody"), reason="needs root and the nobody account")
+@pytest.mark.skipif(os.getuid() != 0 and os.environ.get("ZTS_REQUIRE_ACCOUNTS") != "1", reason="needs root and the nobody account")
 def test_another_operating_system_account_is_identified_by_the_kernel_and_by_the_socket_mode(tmp_path):
     service, _ = mods()
     s = build(tmp_path)
