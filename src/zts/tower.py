@@ -49,6 +49,7 @@ from .capstone import ArchitectsProtocol
 from .dashboard import TelemetryDashboard
 from .gates import Gate
 from .governor import KineticGovernor
+from .invisible import strip_invisible
 from .ledger import ValLedger, key_id_for, load_or_create_ledger_key, signature_block
 from .normalizer import StructureNormalizer, tidy
 from .provenance import ProvenanceRecord, check_record
@@ -103,8 +104,8 @@ class TowerClosedError(RuntimeError):
 class LogicCornerstone:
     """Ingestion perimeter.
 
-    Normalizes what arrives before any gate sees it: unicode whitespace, stray
-    control characters, and the punctuation rule. Cheap, unconditional, and
+    Normalizes what arrives before any gate sees it: unicode whitespace, characters
+    that show nothing on screen (see zts.invisible), and the punctuation rule. Cheap, unconditional, and
     idempotent. It is the only component in the stack that the archive
     described as tied to hardware, which it was not and is not.
     """
@@ -113,10 +114,7 @@ class LogicCornerstone:
         self.normalizer = StructureNormalizer(profile)
 
     def intake(self, payload: str) -> str:
-        cleaned = "".join(
-            ch for ch in payload if ch == "\n" or ch == "\t" or ch >= " "
-        )
-        return tidy(cleaned)
+        return tidy(strip_invisible(payload))
 
 
 #: Attributes that decide whether and how output leaves. Fixed once the tower is built.
@@ -259,7 +257,7 @@ class DeterministicIntegrityTower:
 
         # No history: a single pass has nothing to oscillate against.
         # Submitting the same text twice is a legitimate request, not a loop.
-        result = self.zts.run(intake)
+        result = self.zts.run(intake, original=payload)
         self._log_sieve(result)
 
         hold = False
@@ -312,7 +310,7 @@ class DeterministicIntegrityTower:
 
             # Thread Alpha (sieve) and Thread Beta (governor) run concurrently.
             sieve_task = asyncio.create_task(asyncio.to_thread(
-                self.zts.run, intake, list(history)
+                self.zts.run, intake, list(history), original=output
             ))
             budget_task = asyncio.create_task(self.kg.pace(intake))
 

@@ -20,7 +20,8 @@ from . import patterns
 from .causality import causality_flags
 from .evidence import evidence_flags
 from .gates import FAIL_FAST_ORDER, Gate
-from .leakage import BLOCKING_CODES, leakage_flags
+from .invisible import BLANKS, gap_readings, strip_invisible
+from .leakage import BLOCKING_CODES, leakage_flags, merge_flags
 from .normalizer import StructureNormalizer, normalize_punctuation, tidy
 from .override import DIRECTIVE, SPACED_LETTERS, mention_flags
 from .override import scan as scan_overrides
@@ -561,7 +562,7 @@ def _drop_latin_accents(text: str) -> str:
     return "".join(out)
 
 
-def fold_for_matching(text: str) -> str:
+def fold_for_matching(text: str, *, blank: str = " ") -> str:
     """Normalize the text the gates read, which is also the text that is delivered.
 
     The gates match fixed English words letter for letter, so any other way of writing
@@ -569,8 +570,8 @@ def fold_for_matching(text: str) -> str:
 
       1. Compatibility folding (NFKC): fullwidth and mathematical letters become plain
          ones, ligatures such as "\ufb01" are split, a no-break space becomes a space.
-      2. Invisible format characters (zero-width space and joiners, bidi marks, soft
-         hyphen) are removed.
+      2. Characters that show nothing on screen are removed (the rule is in zts.invisible),
+         and the five that may show as a gap become `blank`, a plain space.
       3. Cyrillic or Greek lookalike letters are folded to Latin inside a word that also
          holds a Latin letter. Ordinary Cyrillic or Greek words are untouched, and a word
          made only of lookalikes (a lone Greek capital iota, say) is not folded.
@@ -578,9 +579,16 @@ def fold_for_matching(text: str) -> str:
 
     Line breaks and tabs are kept. The gate patterns match any run of whitespace where a
     phrase has a space, so a line break inside "as an AI" no longer hides it.
+
+    `blank` makes the extra copy the checks read when blanks are present; see `_other_readings`.
     """
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    text = strip_invisible(text)
+    return _fold_letters("".join(blank if ch in BLANKS else ch for ch in text))
+
+
+def _fold_letters(text: str) -> str:
+    """Steps 3 and 4 of `fold_for_matching`: lookalike letters and Latin accents."""
     text = unicodedata.normalize("NFD", text)
 
     def fix(match: re.Match[str]) -> str:
@@ -591,6 +599,27 @@ def fold_for_matching(text: str) -> str:
 
     text = _WORD.sub(fix, text)
     return unicodedata.normalize("NFC", _drop_latin_accents(text))
+
+
+def _other_readings(payload: str, original: str) -> list[str]:
+    """Other ways the same text can be read, for the override gate and the leakage check.
+
+    The delivered copy has the invisible characters removed and the blanks as spaces. Two
+    things can hide in that one copy, so more are read:
+
+      * blanks removed: a screen that draws a blank as nothing shows the word or number whole;
+      * a gap where a character was removed: removing one can glue its neighbours together
+        ("SSN" and the number after it), and a glued word or number does not match.
+        See `zts.invisible.gap_readings`.
+
+    `original` is the text before intake, which has already removed characters from `payload`.
+    Empty for text that holds none of these characters.
+    """
+    readings: list[str] = []
+    if not BLANKS.isdisjoint(payload):
+        readings.append(fold_for_matching(payload, blank=""))
+    readings.extend(_fold_letters(gapped) for gapped in gap_readings(unicodedata.normalize("NFKC", original)))
+    return readings
 
 
 class ZeroTrustSieve:
@@ -639,11 +668,13 @@ class ZeroTrustSieve:
             BLOCKING_CODES if leakage_blocking is None else frozenset(leakage_blocking)
         )
 
-    def run(self, payload: str, history: Iterable[str] = ()) -> SieveResult:
+    def run(self, payload: str, history: Iterable[str] = (), *, original: str | None = None) -> SieveResult:
+        """Run the array on `payload`. `original` is the text before intake cleaned it, if it was cleaned."""
         ctx = GateContext(self.profile, list(history), self.normalizer)
         started = time.perf_counter_ns()
 
         current = fold_for_matching(payload)
+        readings = _other_readings(payload, payload if original is None else original)
         results: list[GateResult] = []
         breached_at: Gate | None = None
         all_findings: list[Finding] = []
@@ -673,6 +704,13 @@ class ZeroTrustSieve:
 
             gate_started = time.perf_counter_ns()
             out, findings = GATE_IMPLS[gate](current, ctx)
+            # The other readings go through the same gates, so they stay comparable with the
+            # delivered text. Only what the override gate finds in them counts.
+            others = [GATE_IMPLS[gate](reading, ctx) for reading in readings]
+            if gate is Gate.G1 and not findings:
+                findings = next((found for _, found in others if found), [])
+            if self.mode == self.REPAIR:
+                readings = [text for text, _ in others]
             gate_elapsed = time.perf_counter_ns() - gate_started
 
             # REJECT mode is validation: report what is wrong, change nothing.
@@ -733,6 +771,8 @@ class ZeroTrustSieve:
         if self.profile.evidence_review:
             flags.extend(evidence_flags(current))
         leaks = leakage_flags(current)
+        for reading in readings:
+            leaks = merge_flags(leaks, leakage_flags(reading))
         flags.extend(leaks)
 
         score = _score(all_findings, punct_findings, self.profile)
