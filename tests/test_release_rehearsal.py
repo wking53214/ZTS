@@ -89,6 +89,7 @@ class Receiver:
 
     def close(self):
         self.server.shutdown()
+        self.server.server_close()  # shutdown() only stops the loop; without this the listening socket is left open
 
 
 @pytest.fixture
