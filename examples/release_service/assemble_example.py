@@ -1,11 +1,16 @@
 """An example tower factory: the guide's production assembly (docs/DEPLOYMENT.md section 6) with this service's paths.
 
-NOT TESTED against real components. It is the guide's snippet, whose calls are checked against the real signatures, with the file
-locations of ../isolation/ filled in. Copy it, change the addresses and names at the top, and point `tower_factory` at your copy.
+It is the guide's snippet with the file locations of ../isolation/ filled in. Copy it, change the settings at the top, and point
+`tower_factory` at your copy.
+
+What has been run: tests/test_release_rehearsal.py builds the service from THIS file and releases through it, against a real
+PostgreSQL, OpenSSL's timestamp authority, and test-only stand-ins for the status service, the issuer, the identity provider and
+the receiver. It has not been run against yours.
 """
 
 from __future__ import annotations
 
+import ssl
 from pathlib import Path
 
 import enforcer
@@ -28,22 +33,34 @@ TSA_URL = "https://tsa.example/"
 RECEIVER_URL = "https://receiver.internal/release"
 POLICY_VERSION = "2026-11"
 AUDIENCE = "zts-release/prod"
+STATUS_CA_FILE = None                                      # a PEM file if the status service uses a private CA
+RECEIVER_CA_FILE = None                                    # a PEM file if the receiver uses a private CA
+TRUST_ROOT_FILE = "/etc/zts/trust-root.json"
+TSA_CERT_FILE = "/etc/zts/tsa-signing.pem"
+SIGNING_KEY_FILE = "/etc/zts/secrets/release-signing.key"  # 32 bytes
+DELIVERY_CRED_FILE = "/etc/zts/secrets/delivery.cred"
+LEDGER_FILE = "/var/lib/zts/ledger.jsonl"
+LEDGER_KEY_FILE = "/var/lib/zts/ledger.key"
+RECEIPTS_FILE = "/var/lib/zts/receipts.jsonl"
 # ---------------------------------------------------------------------------------------------------------------------
+
+
+def _tls(ca_file: str | None) -> ssl.SSLContext | None:
+    return ssl.create_default_context(cafile=ca_file) if ca_file else None
 
 
 def build_tower(config: dict) -> DeterministicIntegrityTower:
     dsn = Path(REPLAY_DSN_FILE).read_text(encoding="utf-8").strip()
-    trust = FileTrustRoot("/etc/zts/trust-root.json", serial_store=PostgresSerialStore(dsn, create=False))
+    trust = FileTrustRoot(TRUST_ROOT_FILE, serial_store=PostgresSerialStore(dsn, create=False))
     replay = PostgresReplayStore(dsn, create=False)
-    anchor = Rfc3161Anchor(TSA_URL, [Path("/etc/zts/tsa-signing.pem").read_bytes()], "/var/lib/zts/receipts.jsonl",
-                           timeout=10.0, on_receipt=RECEIPT_EXPORT)
-    ledger = ValLedger(key=load_or_create_ledger_key("/var/lib/zts/ledger.key"),
-                       store=FileLedgerStore("/var/lib/zts/ledger.jsonl"), anchor=anchor)
+    anchor = Rfc3161Anchor(TSA_URL, [Path(TSA_CERT_FILE).read_bytes()], RECEIPTS_FILE, timeout=10.0,
+                           on_receipt=RECEIPT_EXPORT)
+    ledger = ValLedger(key=load_or_create_ledger_key(LEDGER_KEY_FILE), store=FileLedgerStore(LEDGER_FILE), anchor=anchor)
     gate_enforcer = enforcer.Enforcer(
         verifier=Ed25519GrantVerifier(trust),
-        revalidator=HttpStatusRevalidator(STATUS_URL, trust, timeout=2.0),
+        revalidator=HttpStatusRevalidator(STATUS_URL, trust, timeout=2.0, ssl_context=_tls(STATUS_CA_FILE)),
         replay_store=replay)
-    receiver = HttpsReceiver(RECEIVER_URL, "/etc/zts/secrets/delivery.cred")
+    receiver = HttpsReceiver(RECEIVER_URL, DELIVERY_CRED_FILE, ssl_context=_tls(RECEIVER_CA_FILE))
     return DeterministicIntegrityTower(
         "ops",
         production=True,
@@ -52,5 +69,6 @@ def build_tower(config: dict) -> DeterministicIntegrityTower:
             identity_verifier=Ed25519IdentityVerifier(trust, audience=AUDIENCE)),
         release_sink=receiver.deliver,
         delivery_confirmer=receiver.confirm,
-        hmac_key=Path("/etc/zts/secrets/release-signing.key").read_bytes(),
-        ledger=ledger)
+        hmac_key=Path(SIGNING_KEY_FILE).read_bytes(),
+        ledger=ledger,
+        persist_ledger_key=False)  # the ledger has its own key; without this the tower also writes one under $HOME

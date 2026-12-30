@@ -32,6 +32,8 @@ def users_available() -> bool:
     return os.geteuid() == 0 and shutil.which("runuser") is not None and Path("/usr/bin/python3").exists()
 
 
+if not users_available() and os.environ.get("ZTS_REQUIRE_ACCOUNTS") == "1":
+    raise RuntimeError("ZTS_REQUIRE_ACCOUNTS=1 but this is not root with the nobody and daemon accounts and runuser")
 needs_accounts = pytest.mark.skipif(not users_available(), reason="needs root, the nobody and daemon accounts and runuser")
 
 

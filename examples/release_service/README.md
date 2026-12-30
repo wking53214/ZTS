@@ -7,7 +7,8 @@ key, rewrite the ledger, or deliver anything itself.
 
 **Status: tested (`tests/test_release_service.py`, 78 tests, twelve deliberate breakages each caught): the protocol, the caller check
 (including from a different real operating-system account), the socket's safety rules, and the reference delivery against a local TLS
-receiver. NOT tested: a run against a real production tower (the example factory is untested), a real systemd, or your receiver.**
+receiver. The example factory is run end to end against stand-ins (`tests/test_release_rehearsal.py`). NOT tested: your services,
+a real systemd, or your receiver.**
 
 ## What it decides, in order
 
@@ -28,7 +29,7 @@ The service adds check 1 and carries the rest. It never decides to release anyth
 | `service.py` | the service: request parsing, caller policy, the socket server, config loading, `main` |
 | `client.py` | the application's side: 20 lines, standard library only |
 | `delivery.py` | a reference HTTPS delivery and confirmation (replace it if your receiver differs) |
-| `assemble_example.py` | an example tower factory: the guide's production assembly. **Untested** against real components |
+| `assemble_example.py` | an example tower factory: the guide's production assembly. Run end to end against stand-ins (`tests/test_release_rehearsal.py`), never against your services |
 | `release-service.example.json` | an example config |
 
 ## Protocol

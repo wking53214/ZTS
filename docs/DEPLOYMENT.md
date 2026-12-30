@@ -186,7 +186,8 @@ tower = DeterministicIntegrityTower(
     release_sink=deliver,             # the protected delivery callback
     delivery_confirmer=receiver_has,  # asks the RECEIVING side; never the sink's own return value
     hmac_key=load_secret("zts-release-signing-key"),
-    ledger=ledger)
+    ledger=ledger,
+    persist_ledger_key=False)         # the ledger has its own key; without this the tower also writes one under $HOME
 ```
 
 `production=True` raises `ProductionConfigError` listing each FAIL. Call `tower.readiness()` before taking traffic

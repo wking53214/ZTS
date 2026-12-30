@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Release example: startup fix, a rehearsal, and the account tests in CI (2026-12-29)
+
+- `examples/release_service/assemble_example.py` could not start under the isolation unit: the tower was not told to skip its
+  default ledger key, so it tried to write one under the service account's home, which that account does not have and the unit
+  forbids. It now passes `persist_ledger_key=False`; the assembly in `docs/DEPLOYMENT.md` does too.
+- `tests/test_release_rehearsal.py` builds the service from that example file and releases through it over the socket, with a
+  real PostgreSQL, OpenSSL's timestamp authority and test-only stand-ins for the status service, issuer, identity provider and
+  receiver. It failed on the startup fault above before the fix. The example's file paths and private CA files are now settings.
+- A new `isolation` CI job runs the tests that need real operating-system accounts as root. They had skipped in every job.
+  `ZTS_REQUIRE_ACCOUNTS=1` turns a skip into a failure there.
+
 ### 13.1.0: Unicode cleanup before the checks is complete (2026-12-29)
 
 - One shared rule, `zts.invisible`, now decides which characters show nothing on screen. The intake stage, the gate
