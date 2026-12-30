@@ -82,8 +82,9 @@ EMDASH: Final = re.compile(r"—")
 WHITESPACE: Final = re.compile(r"\s{2,}")
 
 #: Whitespace that is not a line break: spaces, tabs and the like. ``\s`` minus every character Python's
-#: ``str.splitlines`` treats as a line boundary.
-_INLINE_SPACE = r"[^\S\n\r\v\f\x1c\x1d\x1e\x85  ]"
+#: ``str.splitlines`` treats as a line boundary, and minus U+1680, which marks a gap in the copies the checks
+#: read (see `zts.invisible`): dropping it before a punctuation mark would hide a password that starts with one.
+_INLINE_SPACE = r"[^\S\n\r\v\f\x1c\x1d\x1e\x85  \u1680]"
 
 #: Orphaned punctuation left behind by substitution (" ," / " ."). Only spaces or tabs are closed up:
 #: a mark is never pulled back across a line break, which would delete the break (P15).

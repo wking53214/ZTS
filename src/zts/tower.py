@@ -49,7 +49,7 @@ from .capstone import ArchitectsProtocol
 from .dashboard import TelemetryDashboard
 from .gates import Gate
 from .governor import KineticGovernor
-from .invisible import strip_invisible
+from .invisible import line_breaks, strip_invisible
 from .ledger import ValLedger, key_id_for, load_or_create_ledger_key, signature_block
 from .normalizer import StructureNormalizer, tidy
 from .provenance import ProvenanceRecord, check_record
@@ -114,7 +114,7 @@ class LogicCornerstone:
         self.normalizer = StructureNormalizer(profile)
 
     def intake(self, payload: str) -> str:
-        return tidy(strip_invisible(payload))
+        return tidy(line_breaks(strip_invisible(payload)))
 
 
 #: Attributes that decide whether and how output leaves. Fixed once the tower is built.

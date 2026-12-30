@@ -20,7 +20,7 @@ from . import patterns
 from .causality import causality_flags
 from .evidence import evidence_flags
 from .gates import FAIL_FAST_ORDER, Gate
-from .invisible import BLANKS, gap_readings, strip_invisible
+from .invisible import BLANKS, gap_readings, has_blank, line_breaks, strip_invisible
 from .leakage import BLOCKING_CODES, leakage_flags, merge_flags
 from .normalizer import StructureNormalizer, normalize_punctuation, tidy
 from .override import DIRECTIVE, SPACED_LETTERS, mention_flags
@@ -562,7 +562,7 @@ def _drop_latin_accents(text: str) -> str:
     return "".join(out)
 
 
-def fold_for_matching(text: str, *, blank: str = " ") -> str:
+def fold_for_matching(text: str, *, keep_blanks: bool = True) -> str:
     """Normalize the text the gates read, which is also the text that is delivered.
 
     The gates match fixed English words letter for letter, so any other way of writing
@@ -571,7 +571,7 @@ def fold_for_matching(text: str, *, blank: str = " ") -> str:
       1. Compatibility folding (NFKC): fullwidth and mathematical letters become plain
          ones, ligatures such as "\ufb01" are split, a no-break space becomes a space.
       2. Characters that show nothing on screen are removed (the rule is in zts.invisible),
-         and the five that may show as a gap become `blank`, a plain space.
+         and those that may show as a gap become a plain space or a line break.
       3. Cyrillic or Greek lookalike letters are folded to Latin inside a word that also
          holds a Latin letter. Ordinary Cyrillic or Greek words are untouched, and a word
          made only of lookalikes (a lone Greek capital iota, say) is not folded.
@@ -580,11 +580,11 @@ def fold_for_matching(text: str, *, blank: str = " ") -> str:
     Line breaks and tabs are kept. The gate patterns match any run of whitespace where a
     phrase has a space, so a line break inside "as an AI" no longer hides it.
 
-    `blank` makes the extra copy the checks read when blanks are present; see `_other_readings`.
+    `keep_blanks=False` removes the blanks instead, for the extra copy the checks read; see `_other_readings`.
     """
     text = unicodedata.normalize("NFKC", text)
     text = strip_invisible(text)
-    return _fold_letters("".join(blank if ch in BLANKS else ch for ch in text))
+    return _fold_letters("".join((BLANKS[ch] if keep_blanks else "") if ch in BLANKS else ch for ch in text))
 
 
 def _fold_letters(text: str) -> str:
@@ -601,23 +601,28 @@ def _fold_letters(text: str) -> str:
     return unicodedata.normalize("NFC", _drop_latin_accents(text))
 
 
-def _other_readings(payload: str, original: str) -> list[str]:
+def _other_readings(original: str) -> list[str]:
     """Other ways the same text can be read, for the override gate and the leakage check.
 
-    The delivered copy has the invisible characters removed and the blanks as spaces. Two
+    The delivered copy has the invisible characters removed and the blanks as spaces or line breaks. Two
     things can hide in that one copy, so more are read:
 
       * blanks removed: a screen that draws a blank as nothing shows the word or number whole;
+      * blanks and separators as single spaces, even beside a space or tab: a phrase that a line break
+        or a double space would end may still read as one;
       * a gap where a character was removed: removing one can glue its neighbours together
         ("SSN" and the number after it), and a glued word or number does not match.
         See `zts.invisible.gap_readings`.
 
-    `original` is the text before intake, which has already removed characters from `payload`.
-    Empty for text that holds none of these characters.
+    `original` is the text before intake, which removes characters and turns separators into line
+    breaks. Empty for text that holds none of these characters (a U+1680 in the text adds a copy that changes nothing).
     """
     readings: list[str] = []
-    if not BLANKS.isdisjoint(payload):
-        readings.append(fold_for_matching(payload, blank=""))
+    if has_blank(original):
+        # Tidied while the separators are still in place, so one beside a space or tab becomes a single space.
+        spaced = tidy(strip_invisible(original))
+        readings.append(fold_for_matching(spaced, keep_blanks=False))
+        readings.append(tidy(fold_for_matching(line_breaks(spaced, as_text=" "))))
     readings.extend(_fold_letters(gapped) for gapped in gap_readings(unicodedata.normalize("NFKC", original)))
     return readings
 
@@ -674,7 +679,7 @@ class ZeroTrustSieve:
         started = time.perf_counter_ns()
 
         current = fold_for_matching(payload)
-        readings = _other_readings(payload, payload if original is None else original)
+        readings = _other_readings(payload if original is None else original)
         results: list[GateResult] = []
         breached_at: Gate | None = None
         all_findings: list[Finding] = []

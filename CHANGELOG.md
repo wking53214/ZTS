@@ -13,6 +13,13 @@
   settles it, not only until the next write. A ledger with such an event in its past starts failing
   `verify_anchored()` after this upgrade. `docs/OPERATIONS.md`, section 6, says what to do. No existing test was edited.
 
+### 13.1.1: six rarer blank characters (2026-12-30)
+
+- U+FFFC, U+1D159, U+13441 and U+13442 are now blanks: delivered as a plain space, and read by the checks both as a
+  space and as nothing. The line and paragraph separators (U+2028, U+2029) are read the same two ways and are
+  delivered as ordinary line breaks.
+- Tests: `tests/test_rare_blanks.py`. No existing test was edited.
+
 ### 13.1.0: Unicode cleanup before the checks is complete (2026-12-29)
 
 - One shared rule, `zts.invisible`, now decides which characters show nothing on screen. The intake stage, the gate
