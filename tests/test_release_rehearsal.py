@@ -92,8 +92,19 @@ class Receiver:
         self.server.server_close()  # shutdown() only stops the loop; without this the listening socket is left open
 
 
+def stand_in_status(directory, key, trust_path):
+    """The test-only status service. Returns (url, ca_file, object the tests can steer, close)."""
+    status = StatusService(directory, key, now)
+    return status.url, str(status.ca), status, status.close
+
+
 @pytest.fixture
-def rehearsal(tmp_path, cluster, monkeypatch):  # noqa: F811
+def rehearsal(tmp_path, cluster, monkeypatch):
+    yield from open_rehearsal(tmp_path, cluster, monkeypatch)
+
+
+def open_rehearsal(tmp_path, cluster, monkeypatch, make_status=stand_in_status):
+    """The service built from the example and listening. ``make_status`` supplies the status service it asks."""
     import psycopg
 
     from zts.replay_postgres import PostgresReplayStore, PostgresSerialStore
@@ -119,7 +130,6 @@ def rehearsal(tmp_path, cluster, monkeypatch):  # noqa: F811
         directory.mkdir(mode=0o700)
     document = trust_doc(grant_key.entry(now), status_key.entry(now), identity_key.entry(now))
     document["serial"] = 1
-    status = StatusService(tmp_path / "svc", status_key, now)
     tsa = Tsa(tmp_path / "tsa")
     receiver = Receiver(tmp_path / "rcv")
 
@@ -131,17 +141,19 @@ def rehearsal(tmp_path, cluster, monkeypatch):  # noqa: F811
 
     import assemble_example
 
+    trust_root_file = put("trust-root.json", json.dumps(document).encode(), 0o644)
+    status_url, status_ca, status, close_status = make_status(tmp_path / "svc", status_key, trust_root_file)
     settings = {
         "REPLAY_DSN_FILE": put("replay.dsn", dsn.encode()),
-        "TRUST_ROOT_FILE": put("trust-root.json", json.dumps(document).encode(), 0o644),
+        "TRUST_ROOT_FILE": trust_root_file,
         "TSA_CERT_FILE": put("tsa-signing.pem", tsa.pem.read_bytes(), 0o644),
         "SIGNING_KEY_FILE": put("release-signing.key", os.urandom(32)),
         "DELIVERY_CRED_FILE": put("delivery.cred", TOKEN.encode()),
         "LEDGER_FILE": str(state / "ledger.jsonl"),
         "LEDGER_KEY_FILE": str(state / "ledger.key"),
         "RECEIPTS_FILE": str(state / "receipts.jsonl"),
-        "STATUS_URL": status.url,
-        "STATUS_CA_FILE": str(status.ca),
+        "STATUS_URL": status_url,
+        "STATUS_CA_FILE": status_ca,
         "TSA_URL": tsa.url,
         "RECEIVER_URL": receiver.url,
         "RECEIVER_CA_FILE": str(receiver.ca),
@@ -188,13 +200,15 @@ def rehearsal(tmp_path, cluster, monkeypatch):  # noqa: F811
     world = type("Rehearsal", (), {})()
     world.ask, world.grant_for, world.identity = ask, grant_for, identity
     world.tower, world.status, world.receiver, world.state = running._tower, status, receiver, state
+    world.sock, world.client, world.trust_root_file = sock, client, trust_root_file
+    world.grant_key, world.status_key, world.identity_key = grant_key, status_key, identity_key
     yield world
 
     running.stop()
     thread.join(3)
     running._tower.close(timeout=5)
     running._tower.release_gate.enforcer.replay_store.close()
-    status.close()
+    close_status()
     tsa.close()
     receiver.close()
     shutil.rmtree(run_dir, ignore_errors=True)

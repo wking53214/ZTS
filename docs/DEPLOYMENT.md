@@ -56,7 +56,7 @@ ZTS enforces and records. It does not issue grants, run a status service, host a
 
 ## 3. The issuer and status service contract
 
-ZTS checks what an issuer produces; it does not run one. What your issuer must get right:
+ZTS checks what an issuer produces; it does not run one. `examples/issuer_service/` is a small issuer and status service you can run (an example, not production software). What your issuer must get right:
 
 * A grant is bound to one envelope: subject, action, target, release id, artifact digest, parameters digest, policy
   version. Compute them as [WIRE_FORMATS.md](WIRE_FORMATS.md) and `release.py` define. A grant is for one release.

@@ -1,0 +1,21 @@
+{
+  "issuer_id": "issuer-a",
+  "trust_root": "/etc/issuer/trust-root.json",
+  "state": "/var/lib/issuer/state.db",
+  "policy_version": "2026-11",
+  "audience": "zts-release/prod",
+  "profile": "ops",
+  "lifetime_seconds": 120,
+  "grant": {"listen": "10.0.0.5:8443", "key_file": "/etc/issuer/grant.key",
+            "tls_cert": "/etc/issuer/tls.pem", "tls_key": "/etc/issuer/tls.key"},
+  "status": {"listen": "10.0.0.5:8444", "key_file": "/etc/issuer/status.key",
+             "tls_cert": "/etc/issuer/tls.pem", "tls_key": "/etc/issuer/tls.key"},
+  "requesters": {
+    "my-application": {
+      "token_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "tenants": ["tenant-1"],
+      "subjects": ["alice", "bob"],
+      "scopes": ["tenant-1/ops-report"]
+    }
+  }
+}

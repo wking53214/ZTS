@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Example grant issuer and status service (2026-12-30)
+
+- `examples/issuer_service/` is new: a small issuer and status service an operator can run, the two parts ZTS needs and does
+  not contain, with a helper the application uses to ask for a grant. No package code changed.
+- Tests: `tests/test_issuer_service.py` and `tests/test_issuer_release.py`, the latter releasing through the shipped release
+  service with these two in place of the test stand-ins. `tests/test_release_rehearsal.py` can now be given a status service.
+
 ### The ledger is checked against every anchored head (2026-12-30)
 
 - `verify_anchored()` compared the chain only with the newest head the anchor held. After entries were removed, the
