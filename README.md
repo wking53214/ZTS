@@ -86,7 +86,7 @@ No dependencies. Python 3.11+. Everything else is an optional extra, imported on
 
 | Extra | Adds | For |
 |---|---|---|
-| `cns` | CNS `v4.5.1` | the identity dock |
+| `cns` | CNS `v5.0.0` | the identity dock |
 | `enforcer` | Enforcer, pinned to a commit | the release boundary |
 | `trust` | `cryptography` | the Ed25519 grant verifier and the HTTPS status client |
 | `replay-postgres` | `psycopg[binary]` | the shared replay store (the PostgreSQL server is yours) |
@@ -193,7 +193,7 @@ tower.ledger.verify()  # (True, 'chain intact')
 
 ## How the pieces fit
 
-**CNS** ([CNS](https://github.com/wking53214/CNS), pinned `v4.5.1`, commit `37e336a`) is a neutral
+**CNS** ([CNS](https://github.com/wking53214/CNS), pinned `v5.0.0`, commit `728eda6`) is a neutral
 contract layer. It supplies the identity shape and `subject_digest`. ZTS uses only `cns.__version__`,
 `cns.gate.subject_digest` and `cns.governance.IdentityContext`. CNS decides nothing and grants
 nothing: a valid digest proves an identity is the one named, not that it may receive anything.
@@ -607,14 +607,14 @@ Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.
 
 `tests/test_readme_drift.py` fails the suite when this README states a fact that has gone stale. It checks two
 things. First, every commit, `vX.Y.Z` tag or bare version of another wking53214 repository that the README ties to
-that repository's name (for example CNS `v4.5.1`) must be the pin `pyproject.toml` or `.github/workflows/` actually
+that repository's name (for example CNS `v5.0.0`) must be the pin `pyproject.toml` or `.github/workflows/` actually
 uses. A ref belongs to the nearest repository named before it in the same sentence or table row, skipping ZTS's own
 name. A tag, or a ref just after "pin" or "pinned", may stand at any distance from the name, as may any ref in a
 table row; a bare commit in prose only within 80 characters, so a ZTS commit at the end of a long sentence stays
 ZTS's. A tag, or a ref just after "pin" or "pinned", with no name before it belongs to the repository named after
-it in the sentence or row ("`v4.5.1` of CNS") or, failing that, to the last one named earlier in the paragraph ("It
+it in the sentence or row ("`v5.0.0` of CNS") or, failing that, to the last one named earlier in the paragraph ("It
 is pinned at ..."). A bare version counts when it is in backticks, follows a pin word, or comes right after the
-name ("CNS 4.5.1"), and only for a repository pinned by tag; Enforcer is pinned by commit, so "Enforcer 0.1.0" is a
+name ("CNS 5.0.0"), and only for a repository pinned by tag; Enforcer is pinned by commit, so "Enforcer 0.1.0" is a
 package version. Headings are checked like any other line. Every such mention is read as a current claim, whatever
 its tense or date, unless it is marked as history in one of two ways: its sentence begins with
 `History (YYYY-MM-DD):` (the marker covers that sentence only, ending at its first full stop and space; "i.e." and
