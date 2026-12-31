@@ -191,6 +191,10 @@ result.attempts        # rewrite rounds consumed
 tower.ledger.verify()  # (True, 'chain intact')
 ```
 
+Each generator call in `run()` has a time limit, `generator_timeout` (120 seconds by default, `None` for no limit).
+Past it, `run()` records a `HELD` ledger entry and raises `GeneratorTimeoutError`. The limit cannot interrupt a
+generator that blocks the event loop instead of awaiting.
+
 ## How the pieces fit
 
 **CNS** ([CNS](https://github.com/wking53214/CNS), pinned `v5.0.0`, commit `728eda6`) is a neutral

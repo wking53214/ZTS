@@ -52,7 +52,12 @@ from .release import (
 )
 from .result import Finding, Flag, GateResult, SieveResult, TowerResult, Verdict
 from .sieve import BEDROCK_AXIOMS, PENALTIES, ZeroTrustSieve
-from .tower import DeterministicIntegrityTower, LogicCornerstone, TowerClosedError
+from .tower import (
+    DeterministicIntegrityTower,
+    GeneratorTimeoutError,
+    LogicCornerstone,
+    TowerClosedError,
+)
 
 __version__ = "13.1.1"
 
@@ -93,6 +98,7 @@ __all__ = [
     "DeterministicIntegrityTower",
     "LogicCornerstone",
     "TowerClosedError",
+    "GeneratorTimeoutError",
     "ProductionConfigError",
     "ReadinessReport",
     "ReleaseMetrics",
