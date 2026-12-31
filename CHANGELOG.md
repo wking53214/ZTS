@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A generator that never answers now fails the run
+
+- `DeterministicIntegrityTower` takes `generator_timeout` (default 120 seconds, `None` for no limit). Before this,
+  `run()` waited forever. Past the limit it records a `HELD` ledger entry and raises `GeneratorTimeoutError`.
+- A generator that legitimately takes longer than 120 seconds now needs a larger value.
+
 ### CNS 5.0.0 is accepted and pinned (2026-12-30)
 
 - The dock accepts CNS major 5 and the CNS pin moves from `v4.5.1` to `v5.0.0` (`728eda653956865dd3032104d355780191fae8de`). Every breaking

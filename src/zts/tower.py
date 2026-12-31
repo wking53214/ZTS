@@ -101,6 +101,10 @@ class TowerClosedError(RuntimeError):
     """The tower has been closed and takes no new work. Nothing was filtered or released."""
 
 
+class GeneratorTimeoutError(TimeoutError):
+    """The generator did not answer within ``generator_timeout``. Nothing was filtered or released."""
+
+
 class LogicCornerstone:
     """Ingestion perimeter.
 
@@ -120,7 +124,7 @@ class LogicCornerstone:
 #: Attributes that decide whether and how output leaves. Fixed once the tower is built.
 _RELEASE_CONTROLS = frozenset({
     "tap", "release_gate", "release_sink", "require_enforcer",
-    "delivery_confirmer", "confirm_timeout", "ledger", "profile", "production", "metrics",
+    "delivery_confirmer", "confirm_timeout", "generator_timeout", "ledger", "profile", "production", "metrics",
     # The content sieve, its time budget, the logic cornerstone and the release signature key decide what is
     # released and how it is signed; the seal flag itself must not be clearable by an ordinary assignment.
     "zts", "kg", "lc", "_key", "_key_id", "_sealed",
@@ -157,6 +161,7 @@ class DeterministicIntegrityTower:
         release_sink: ReleaseSink | None = None,
         delivery_confirmer: DeliveryConfirmer | None = None,
         confirm_timeout: float | None = 10.0,
+        generator_timeout: float | None = 120.0,
         ledger: ValLedger | None = None,
         production: bool = False,
     ) -> None:
@@ -195,6 +200,10 @@ class DeterministicIntegrityTower:
         #: With one, success needs its True. Without one the best state is delivered_unverified.
         self.delivery_confirmer = delivery_confirmer
         self.confirm_timeout = confirm_timeout
+        if generator_timeout is not None and not generator_timeout > 0:
+            raise ValueError("generator_timeout must be a positive number of seconds, or None for no limit")
+        #: Longest one generator call may take in run(). None waits forever.
+        self.generator_timeout = generator_timeout
         self._closing = False
         self._key_supplied = hmac_key is not None
         self.production = production
@@ -281,6 +290,9 @@ class DeterministicIntegrityTower:
     ) -> TowerResult:
         """Generate, filter, and retry with targeted constraints.
 
+        Raises GeneratorTimeoutError when a generator call exceeds
+        ``generator_timeout``.
+
         Each retry carries only the constraints the last attempt actually
         violated. The archived loop accumulated the full prompt plus every
         prior instruction on every attempt, which grew the context on each pass
@@ -304,7 +316,7 @@ class DeterministicIntegrityTower:
 
         for attempt in range(1, self.profile.max_retries + 1):
             attempts = attempt
-            output = await generator(working_prompt)
+            output = await self._generate(generator, working_prompt, attempt)
             intake = self.lc.intake(output)
             self.ledger.log("LC", "PASS", f"attempt {attempt} intake", intake)
 
@@ -377,6 +389,24 @@ class DeterministicIntegrityTower:
             raise
 
     # --- internals ----------------------------------------------------------
+
+    async def _generate(self, generator: Generator, prompt: str, attempt: int) -> str:
+        """Call the generator, giving up after ``generator_timeout`` seconds."""
+        limit = self.generator_timeout
+        if limit is None:
+            return await generator(prompt)
+        task = asyncio.ensure_future(generator(prompt))
+        try:
+            # asyncio.wait, not wait_for: it returns on time even if the generator
+            # ignores cancellation, and the generator's own TimeoutError passes through.
+            done, _ = await asyncio.wait({task}, timeout=limit)
+        finally:
+            if not task.done():
+                task.cancel()
+        if not done:
+            self.ledger.log("LC", "HELD", f"attempt {attempt} generator timed out after {limit} seconds")
+            raise GeneratorTimeoutError(f"the generator did not answer within {limit} seconds")
+        return task.result()
 
     def _rewrite_prompt(
         self, original: str, last_output: str, gates: list[Gate]
