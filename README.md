@@ -492,11 +492,17 @@ no-break spaces and characters that show nothing on screen do not hide a match.
 What it catches:
 
 - **Card numbers**: 13 to 19 digits that pass the Luhn checksum, written together or with one space,
-  tab, dot, slash, hyphen, any dash (en dash included) or line break between digits. One that touches a word
-  or a dash ("Card4111...", "Card-4111...") or stands beside another number, such as an expiry date
-  ("4111 1111 1111 1111 12/27"), must also have the first digits and the length of a card
-  brand: Visa (16 or 19 digits), Mastercard, American Express, Discover, JCB, Diners Club or UnionPay. Letters
-  that are a float's exponent or the "T" of a timestamp do not count as a word.
+  tab, dot, slash, hyphen, any dash (en dash included) or line break between digits. The number must also have
+  the first digits and the length of a card brand: Visa, Mastercard, American Express, Discover, JCB, Diners
+  Club or UnionPay.
+  - A number that stands alone is also held when it fits Maestro (first digits 50, 56 to 58, 6304 or 67), Mir,
+    RuPay, Troy, Verve, UATP, a 13-digit Visa or the older JCB and Diners Club ranges, with or without leading
+    zeros. It is also held when an English card word is near it, whatever its brand: "card", "credit", "debit",
+    "payment", "CVV", "exp", "Visa" and similar, up to 40 characters before it or 25 after it. The word may be
+    part of a name ("customerCardNumber").
+  - One that touches a word or a dash ("Card4111...", "Card-4111...") or stands beside another number, such as
+    an expiry date ("4111 1111 1111 1111 12/27"), is held for the first seven brands only. Letters that are a
+    float's exponent or the "T" of a timestamp do not count as a word.
 - **Credential assignments**: a name ending in `api_key`, `secret_key`, `access_key`, `secret`,
   `token`, `password`, `passwd` or `pwd`, with or without a prefix joined by `_` or `-`
   (`aws_secret_access_key`, `DB_PASSWORD`), quoted or not (a JSON key), then `:` or `=` and a value of
@@ -524,6 +530,10 @@ What it does not catch (a pattern check passes any secret in a form it does not 
   or a value shorter than eight characters.
 - A card number with two or more separators between digits, split by words, written in words, or
   shorter or longer than 13 to 19 digits. A card that fails the checksum is ignored on purpose.
+- A card number of a brand not listed above, such as a store or gift card, with no card word near it. In a table
+  the heading "Card number" is often too far from the number to count.
+- A card number typed straight into other digits, or written like a decimal (at most four digits, one
+  dot, then the rest).
 - A card number of another brand that touches a word or a dash, or stands beside another number.
 - A Social Security number joined by a hyphen to another number ("1-123-45-6789", "123-45-6789-01").
 - A card number with a raised or circled digit directly beside it ("1111¹"), which reads as one more digit.
@@ -536,10 +546,11 @@ What it does not catch (a pattern check passes any secret in a form it does not 
 - Anything encoded (base64, hex, URL encoding) or spread across several payloads.
 
 It can also hold text that holds no secret: prose such as `the secret: everyone knew` has the shape of an
-assignment, and about one random 16-digit run in ten passes the checksum. When the run touches a word the brand
-rule lowers that to about one in forty ("ORD" and 16 random digits, with or without a hyphen between). A list of
-four-digit numbers reads like card groups: about one list of ten in five is held. A part number with the exact
-shape of a Social Security number is held, with or without letters in front ("P123-45-6789", "P-123-45-6789").
+assignment. About one random 16-digit number in twenty-five passes the checksum and fits a brand, and one in ten
+when a card word is near it. So does one in ten 15-digit numbers that start with 1 (UATP). A list of four-digit
+numbers separated by spaces, tabs or line breaks reads like card groups: about one list of ten in ten is held. A
+part number with the exact shape of a Social Security number is held, with or without letters in front
+("P123-45-6789", "P-123-45-6789").
 A held payload goes to a person.
 
 ## Does the fail-fast ordering actually work
