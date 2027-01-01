@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 13.3.0: what stands beside a card or Social Security number no longer hides it (2026-12-31)
+
+- **Behaviour change:** a card number followed or preceded by another number, such as an expiry date
+  ("4111 1111 1111 1111 12/27"), or touching a dash ("Card-4111..."), is now held when it is written in its usual
+  groups or unbroken and fits a known card brand. So is a US Social Security number that touches a hyphen.
+- A credential flag no longer shows a card number, a Social Security number or a key that is part of the
+  credential's name: long numbers, known key formats and parts that are not plain words are masked.
+- Measured on 23,771 text files (161 MB): 3,407 flagged, 3,402 before. All five new ones are false, in lists of
+  four-digit numbers.
+- Tests: `tests/test_card_neighbours.py`. Two near-miss cases in `tests/test_touching_words.py` stated that a hyphen
+  hides a Social Security number ("part-123-45-6789", "123-45-6789-b"). They were replaced, since it no longer does.
+
 ### 13.2.0: card and Social Security numbers that touch a word (2026-12-31)
 
 - **Behaviour change:** a card number or a US Social Security number typed directly against a word is now held

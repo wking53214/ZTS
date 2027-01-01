@@ -10,8 +10,8 @@ Design rules:
   - The flag never stores the secret. Evidence is masked: a card shows only its
     last four digits, and a credential shows only its name.
   - Card numbers must pass the Luhn checksum. Random digit runs, phone numbers,
-    and order numbers are not flagged. One that touches a word must also have the first
-    digits and the length of a card brand, because ids often join letters and digits.
+    and order numbers are not flagged. One that touches a word or a dash, or stands beside
+    another number, must also have the first digits and the length of a card brand.
   - The check reads a folded copy of the text (compatibility forms such as
     fullwidth letters and colons become plain ones, characters that show nothing
     on screen are dropped). Offsets still point into the text as given.
@@ -46,6 +46,22 @@ _CARD_CANDIDATE: Final = re.compile(
 #: touches a word, which `_CARD_CANDIDATE` skips.
 _DIGIT_RUN: Final = re.compile(rf"\d(?:{_CARD_SEP}?\d){{13,}}")
 
+#: Not after two other groups of four digits: that is a list of numbers, not a card.
+_NOT_IN_LIST: Final = rf"(?<!(?<!\d)\d{{4}}[ \t\n./{_DASHES}]\d{{4}}[ \t\n./{_DASHES}])"
+
+#: A card number as it is printed or typed: in groups of 4-4-4-4, 4-4-4-4-3, 4-6-5 or 4-6-4 with the same
+#: separator between them, or unbroken. Anything but a digit may stand beside it. Each is a lookahead, so
+#: a match may start inside another one. The digits after a decimal point are not read as a card.
+_CARD_PRINTED: Final = tuple(
+    re.compile(rf"(?<!\d)(?={shape}(?!\d))")
+    for shape in (
+        rf"{_NOT_IN_LIST}(\d{{4}}({_CARD_SEP})\d{{4}}\2\d{{4}}\2\d{{4}})",
+        rf"{_NOT_IN_LIST}(\d{{4}}({_CARD_SEP})\d{{4}}\2\d{{4}}\2\d{{4}}\2\d{{3}})",
+        rf"(\d{{4}}({_CARD_SEP})\d{{6}}\2\d{{4,5}})",
+        r"(?<!\d\.)(\d{14,19})",
+    )
+)
+
 #: Letters after a number that are not a word: the exponent of a float ("4.1e-05") and the start of
 #: the time in a timestamp ("2026-01-20T18:30").
 _EXPONENT: Final = re.compile(r"[eE][+-]?\d")
@@ -67,6 +83,12 @@ _CARD_BRANDS: Final[tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]] = (
 _CREDENTIAL_WORD: Final = (
     r"(?:api[_-]?key|secret[_-]?key|access[_-]?key|secret|token|password|passwd|pwd)"
 )
+
+#: For showing a credential's name in a flag (see `_mask_name`): the word it ends with, how a known key
+#: starts, and a part that is a plain word with at most four digits, or a number.
+_LAST_WORD: Final = re.compile(_CREDENTIAL_WORD + r"\Z", re.IGNORECASE)
+_KEY_START: Final = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|AIza|eyJ|gh[pousr]_|glpat-|npm_|xox[abposr]-|[srp]k[-_])")
+_PLAIN_PART: Final = re.compile(r"(?:[a-z]{1,15}|[A-Z]{1,15}|[A-Z][a-z]{1,14})\d{0,4}|\d+")
 
 #: Assignment of a credential-like name to a value (for example "api_key = ..."). The
 #: name may carry a prefix joined by underscores or hyphens ("aws_secret_access_key",
@@ -124,8 +146,10 @@ _PLACEHOLDER: Final = re.compile(
 )
 
 #: A US Social Security number in its written form. Numbers the SSA never issues are skipped.
-#: It may touch a word ("SSN123-45-6789"), but not another digit or a hyphen.
-_SSN: Final = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
+#: It may touch a word or a hyphen ("SSN123-45-6789", "SSN-123-45-6789"), but not another number.
+_SSN: Final = re.compile(
+    r"(?<!\d)(?<!\d-)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d|-\d)"
+)
 
 #: An IBAN, compact or in groups of four. Confirmed by its mod-97 check digits.
 _IBAN: Final = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
@@ -160,6 +184,11 @@ def luhn_valid(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _plain_digits(text: str) -> str:
+    """The digits of `text`, of any script, as 0 to 9."""
+    return "".join(str(int(char)) for char in text if char.isdecimal())
+
+
 def _is_word_char(char: str) -> bool:
     return char == "_" or (char.isalnum() and not char.isdecimal())
 
@@ -180,7 +209,7 @@ def _cards_touching_words(folded: str) -> list[tuple[int, str]]:
         if not before and not after:
             continue
         places = [start + i for i, char in enumerate(run.group()) if char.isdecimal()]
-        digits = "".join(str(int(folded[p])) for p in places)  # any script's digits, as 0 to 9
+        digits = _plain_digits(run.group())
         for length in range(14, min(19, len(places)) + 1):
             # A cut may not split a group of digits: the digits on its two sides need a separator between them.
             if before and (length == len(places) or places[length] - places[length - 1] > 1):
@@ -190,10 +219,36 @@ def _cards_touching_words(folded: str) -> list[tuple[int, str]]:
     return sorted(found.items())
 
 
+def _printed_cards(folded: str) -> list[tuple[int, str]]:
+    """Each card number in a printed grouping, whatever stands beside it, as its position and its digits."""
+    found: dict[int, str] = {}
+    for shape in _CARD_PRINTED:
+        for match in shape.finditer(folded):
+            _keep_card(found, match.start(), _plain_digits(match.group(1)))
+    return sorted(found.items())
+
+
 def _keep_card(found: dict[int, str], position: int, digits: str) -> None:
     """Record `digits` when they pass the checksum and fit a card brand."""
     if luhn_valid(digits) and any(first.match(digits) and len(digits) in sizes for first, sizes in _CARD_BRANDS):
         found[position] = digits
+
+
+def _mask_name(name: str) -> str:
+    """A credential's name without the parts that may themselves be a secret.
+
+    The word that makes it a credential always shows. Before it, only short plain words and a few
+    digits show; a longer name that starts like a known key does not show at all.
+    """
+    word = _LAST_WORD.search(name)
+    cut = word.start() if word else 0
+    before, last = name[:cut], name[cut:]
+    if len(before) >= 16 and _KEY_START.search(before):
+        return "****" + before[-1] + last
+    before = re.sub(r"[A-Za-z0-9]+", lambda part: part[0] if _PLAIN_PART.fullmatch(part[0]) else "****", before)
+    if sum(map(str.isdecimal, before)) > 4:
+        before = re.sub(r"\d", "*", before)
+    return before + last
 
 
 def _mask_card(digits: str) -> str:
@@ -258,9 +313,9 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
     def at(position: int) -> int:
         return origin[position] if position < len(origin) else len(text)
 
-    cards = [(m.start(), re.sub(r"\D", "", m.group(0))) for m in _CARD_CANDIDATE.finditer(folded)]
+    cards = [(m.start(), _plain_digits(m.group(0))) for m in _CARD_CANDIDATE.finditer(folded)]
     cards = [(start, digits) for start, digits in cards if 13 <= len(digits) <= 19 and luhn_valid(digits)]
-    for start, digits in cards + _cards_touching_words(folded):
+    for start, digits in dict.fromkeys(cards + _cards_touching_words(folded) + _printed_cards(folded)):
         if full("CARD_NUMBER"):
             break
         flags.append(
@@ -281,7 +336,7 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
         flags.append(
             Flag(
                 code="CREDENTIAL",
-                evidence=f"{match.group('name')}=****",
+                evidence=f"{_mask_name(match.group('name'))}=****",
                 offset=at(match.start()),
                 detail="credential-style assignment; check whether this value is live",
             )
