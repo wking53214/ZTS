@@ -10,8 +10,8 @@ Design rules:
   - The flag never stores the secret. Evidence is masked: a card shows only its
     last four digits, and a credential shows only its name.
   - Card numbers must pass the Luhn checksum. Random digit runs, phone numbers,
-    and order numbers are not flagged. One that touches a word or a dash, or stands beside
-    another number, must also have the first digits and the length of a card brand.
+    and order numbers are not flagged. They must also have the first digits and the length
+    of a card brand, or stand alone with a card word near them. Long decimals are skipped.
   - The check reads a folded copy of the text (compatibility forms such as
     fullwidth letters and colons become plain ones, characters that show nothing
     on screen are dropped). Offsets still point into the text as given.
@@ -78,6 +78,39 @@ _CARD_BRANDS: Final[tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]] = (
     (re.compile(r"30[0-5]|3[689]"), (14, 15, 16, 17, 18, 19)),
     (re.compile(r"62|81"), (16, 17, 18, 19)),
 )
+
+#: More brands, for a number that stands alone: 13-digit Visa, Maestro with its older ranges (the "50" range also
+#: holds every Verve card), Mir, RuPay, Troy, UATP, and the older ranges of JCB and Diners Club.
+#: Beside a word or another number these would hold too many ids.
+_MORE_BRANDS: Final[tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]] = (
+    (re.compile(r"4"), (13,)),
+    (re.compile(r"50|5[678]|6304|67"), (13, 14, 15, 16, 17, 18, 19)),
+    (re.compile(r"220[0-4]"), (16, 17, 18, 19)),
+    (re.compile(r"60|82"), (16,)),
+    (re.compile(r"9792"), (16,)),
+    (re.compile(r"1|2131"), (15,)),
+    (re.compile(r"3095"), (14, 15, 16, 17, 18, 19)),
+)
+
+#: Words that say a number near them is a card number, whatever its brand, and how far away they count.
+#: A word also starts and ends where a name changes case, as in "customerCardNumber" and "PANNumber".
+_CARD_WORD: Final = re.compile(
+    r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
+    r"(?i:(?:credit|debit|gift|bank|pay|check|master|charge|store|e)?cards?"
+    r"(?:numbers?|num|no|nbr|nr|holders?|pan|data|info|details?|id|type)?"
+    r"|(?:credit|debit|visa|amex|maestro|pan|payment|prepaid)s?|ccs?(?:num(?:ber)?|no)?|[ac]/c|c\.c|cv[vcn]|csc"
+    r"|primary[ _-]?account|security[ _-]?code|(?:valid|good)[ _-]?(?:thru|through|until)"
+    r"|exp(?:iry|ires|ired|iration|date)?)"
+    r"(?:(?![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
+)
+_WORD_BEFORE: Final = 40
+_WORD_AFTER: Final = 25
+
+#: A number with one decimal point and a long fraction, and the whole part that stands before such a fraction.
+#: The whole part may not follow another number ("31.12.2026.4111..."): that is a date or an id, not a decimal.
+_LONG_DECIMAL: Final = re.compile(r"\d+\.\d{6,}")
+_WHOLE_PART: Final = re.compile(r"(?<![\d.])(?<!\d[/-])\d{1,4}\.\Z")
+_FRACTION: Final = re.compile(r"\d{10}")
 
 #: Words that name a credential. The name in an assignment must end with one of them.
 _CREDENTIAL_WORD: Final = (
@@ -189,6 +222,32 @@ def _plain_digits(text: str) -> str:
     return "".join(str(int(char)) for char in text if char.isdecimal())
 
 
+def _fits(digits: str, brands: tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]) -> bool:
+    """True when `digits` have the first digits and the length of one of `brands`."""
+    return any(first.match(digits) and len(digits) in sizes for first, sizes in brands)
+
+
+def _is_decimal(folded: str, start: int, end: int) -> bool:
+    """True when the candidate at `start` is a long decimal, or begins with the fraction of one."""
+    if _LONG_DECIMAL.fullmatch(folded, start, end):
+        return True
+    return bool(_FRACTION.match(folded, start) and _WHOLE_PART.search(folded, max(0, start - 5), start))
+
+
+def _cards_alone(folded: str) -> list[tuple[int, str]]:
+    """Each card number that stands apart from words and other numbers, as its position and its digits."""
+    found: list[tuple[int, str]] = []
+    for match in _CARD_CANDIDATE.finditer(folded):
+        digits = _plain_digits(match.group())
+        if not luhn_valid(digits) or _is_decimal(folded, *match.span()):
+            continue
+        near = folded[max(0, match.start() - _WORD_BEFORE) : match.end() + _WORD_AFTER]
+        # Leading zeros pad a number to a fixed width and do not change its checksum.
+        if _fits(digits.lstrip("0"), _CARD_BRANDS + _MORE_BRANDS) or _CARD_WORD.search(near):
+            found.append((match.start(), digits))
+    return found
+
+
 def _is_word_char(char: str) -> bool:
     return char == "_" or (char.isalnum() and not char.isdecimal())
 
@@ -230,7 +289,7 @@ def _printed_cards(folded: str) -> list[tuple[int, str]]:
 
 def _keep_card(found: dict[int, str], position: int, digits: str) -> None:
     """Record `digits` when they pass the checksum and fit a card brand."""
-    if luhn_valid(digits) and any(first.match(digits) and len(digits) in sizes for first, sizes in _CARD_BRANDS):
+    if luhn_valid(digits) and _fits(digits, _CARD_BRANDS):
         found[position] = digits
 
 
@@ -313,8 +372,7 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
     def at(position: int) -> int:
         return origin[position] if position < len(origin) else len(text)
 
-    cards = [(m.start(), _plain_digits(m.group(0))) for m in _CARD_CANDIDATE.finditer(folded)]
-    cards = [(start, digits) for start, digits in cards if 13 <= len(digits) <= 19 and luhn_valid(digits)]
+    cards = _cards_alone(folded)
     for start, digits in dict.fromkeys(cards + _cards_touching_words(folded) + _printed_cards(folded)):
         if full("CARD_NUMBER"):
             break

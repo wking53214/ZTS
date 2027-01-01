@@ -318,7 +318,7 @@ class DeterministicIntegrityTower:
             attempts = attempt
             output = await self._generate(generator, working_prompt, attempt)
             intake = self.lc.intake(output)
-            self.ledger.log("LC", "PASS", f"attempt {attempt} intake", intake)
+            await self._off_loop(self.ledger.log, "LC", "PASS", f"attempt {attempt} intake", intake)
 
             # Thread Alpha (sieve) and Thread Beta (governor) run concurrently.
             sieve_task = asyncio.create_task(asyncio.to_thread(
@@ -333,7 +333,7 @@ class DeterministicIntegrityTower:
             result, budget = await asyncio.gather(sieve_task, budget_task)
             budget_seconds = budget.seconds
             history.append(result.payload_out)  # type: ignore[union-attr]
-            self._log_sieve(result)  # type: ignore[arg-type]
+            await self._off_loop(self._log_sieve, result)
 
             if result.verdict is not Verdict.BREACH:  # type: ignore[union-attr]
                 break
@@ -390,6 +390,33 @@ class DeterministicIntegrityTower:
 
     # --- internals ----------------------------------------------------------
 
+    async def _off_loop(self, write: Callable[..., object], *args: object) -> None:
+        """Run a ledger write on a worker thread, and always see it finish.
+
+        A write blocks: it is fsynced, and an eager anchor may make a network call for it. Like a release, it is
+        never abandoned: a cancel waits for it, and it counts as in flight, so close() cannot close the ledger
+        file underneath it.
+        """
+        with self._idle:
+            self._inflight += 1
+
+        def work() -> None:
+            try:
+                write(*args)
+            finally:
+                with self._idle:
+                    self._inflight -= 1
+                    self._idle.notify_all()
+
+        call = asyncio.ensure_future(asyncio.to_thread(work))
+        try:
+            await asyncio.shield(call)
+        except asyncio.CancelledError:
+            await asyncio.wait({call})
+            if not call.cancelled():
+                call.exception()  # mark retrieved; the caller sees the cancel
+            raise
+
     async def _generate(self, generator: Generator, prompt: str, attempt: int) -> str:
         """Call the generator, giving up after ``generator_timeout`` seconds."""
         limit = self.generator_timeout
@@ -404,7 +431,9 @@ class DeterministicIntegrityTower:
             if not task.done():
                 task.cancel()
         if not done:
-            self.ledger.log("LC", "HELD", f"attempt {attempt} generator timed out after {limit} seconds")
+            await self._off_loop(
+                self.ledger.log, "LC", "HELD", f"attempt {attempt} generator timed out after {limit} seconds"
+            )
             raise GeneratorTimeoutError(f"the generator did not answer within {limit} seconds")
         return task.result()
 

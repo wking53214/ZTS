@@ -138,9 +138,10 @@ def test_near_misses_are_not_flagged(text):
     assert codes(text) == []
 
 
-def test_a_number_not_touching_a_word_keeps_the_older_wider_rule():
-    """Apart from words, the checksum alone decides, as before."""
-    assert codes("Order 1234567890123452 shipped.") == ["CARD_NUMBER"]
+def test_a_number_not_touching_a_word_can_be_told_by_a_card_word():
+    """Touching a word, only a brand counts. Apart from words, a card word near it counts too."""
+    assert codes("Card 1234567890123452 shipped.") == ["CARD_NUMBER"]
+    assert codes("Card1234567890123452 shipped.") == []
 
 
 def test_a_card_is_reported_once():

@@ -9,6 +9,7 @@ stand-ins are the two test trust adapters described in release_kit.py.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import time
 from types import SimpleNamespace
@@ -25,7 +26,7 @@ from release_kit import (
     tap_entries,
 )
 
-from zts import ReleaseState, TowerClosedError, release
+from zts import GeneratorTimeoutError, ReleaseState, TowerClosedError, release
 
 
 class SlowSink(Sink):
@@ -142,6 +143,100 @@ def test_a_slow_dependency_does_not_freeze_the_event_loop(tmp_path, where):
     result, worst_gap = asyncio.run(main())
     assert result.release_outcome == ReleaseState.DELIVERED
     assert worst_gap < 0.3, f"the loop stalled for {worst_gap:.2f}s"
+
+
+@pytest.mark.parametrize("outcome", ["delivered", "generator-timeout"])
+def test_no_ledger_write_or_anchor_call_runs_on_the_event_loop(tmp_path, outcome):
+    """Each entry is fsynced, and an eager anchor may call a network service for it.
+
+    Before this was fixed, run() wrote the intake entry and one entry per gate on the loop's own thread, so a
+    slow disk froze every other task (CI run 53082830510: a 0.62 s stall, before delivery had begun). This
+    checks the thread, not the time, so a fast disk cannot hide it.
+    """
+    s = build(tmp_path, **({"generator_timeout": 0.05} if outcome == "generator-timeout" else {}))
+    wrote_on = []
+    append = s.tower.ledger._store.append
+
+    def spy(entry):
+        wrote_on.append((entry.layer, threading.get_ident()))
+        return append(entry)
+
+    s.tower.ledger._store.append = spy
+
+    async def never(prompt):
+        await asyncio.sleep(60)
+
+    async def main():
+        loop_thread = threading.get_ident()
+        if outcome == "generator-timeout":
+            with pytest.raises(GeneratorTimeoutError):
+                await s.tower.run("p", never, release=request(s))
+        else:
+            result = await s.tower.run("p", gen, release=request(s))
+            assert result.release_outcome == ReleaseState.DELIVERED
+        return loop_thread
+
+    loop_thread = asyncio.run(main())
+    assert wrote_on, "nothing was written: the test proves nothing"
+    assert [layer for layer, thread in wrote_on if thread == loop_thread] == []
+
+
+def test_a_cancel_during_a_ledger_write_waits_for_the_write(tmp_path):
+    """The write is on a worker thread. Cancelling must not leave it running after run() has returned."""
+    s = build(tmp_path)
+    began, go, finished = threading.Event(), threading.Event(), threading.Event()
+    append = s.tower.ledger._store.append
+
+    def held(entry):
+        began.set()
+        go.wait(10)
+        append(entry)
+        finished.set()
+
+    s.tower.ledger._store.append = held
+
+    async def main():
+        task = asyncio.create_task(s.tower.run("p", gen, release=request(s)))
+        assert await asyncio.to_thread(began.wait, 10)
+        task.cancel()
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert not task.done()
+        go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return finished.is_set()
+
+    assert asyncio.run(main())
+    assert s.sink.calls == []
+    assert s.tower.ledger.verify()[0]
+
+
+def test_close_waits_for_a_ledger_write_that_run_has_started(tmp_path):
+    """Otherwise the file could be closed, and its number reused by another file, under the write."""
+    s = build(tmp_path)
+    began, go = threading.Event(), threading.Event()
+    append = s.tower.ledger._store.append
+
+    def held(entry):
+        began.set()
+        go.wait(10)
+        append(entry)
+
+    s.tower.ledger._store.append = held
+
+    async def main():
+        task = asyncio.create_task(s.tower.run("p", gen, release=request(s)))
+        assert await asyncio.to_thread(began.wait, 10)
+        early = await asyncio.to_thread(s.tower.close, 0.05)
+        go.set()
+        with contextlib.suppress(Exception):
+            await task
+        return early
+
+    assert asyncio.run(main()) is False, "close() reported drained while a write was running"
+    assert s.sink.calls == []
+    assert s.tower.close(timeout=5) is True
 
 
 # -------------------------------------------------------------- cancellation
