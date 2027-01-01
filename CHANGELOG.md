@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The override gate (G1) reads the text that is delivered
+
+- **Behaviour change:** G5 removes flattery after G1 has run, and a cut could join the two halves of an instruction
+  override or a bedrock axiom that G1 had read apart. If the text changes after G1 read it, G1 now reads it again and
+  holds what it finds. The result reports it as a G1 breach, on the one G1 entry, and the finding's detail says when it
+  was formed. Text that no later gate changes, and `reject` mode, behave as before.
+
 ### 13.4.0: fewer ordinary numbers are held as card numbers (2026-12-31)
 
 - **Behaviour change:** a number that stands alone and passes the checksum is now held only when it fits a card brand
