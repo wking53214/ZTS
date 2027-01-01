@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from typing import Final
 
 from .invisible import BLANKS, has_blank, visible
@@ -93,10 +94,11 @@ _MORE_BRANDS: Final[tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]] = (
 )
 
 #: Words that say a number near them is a card number, whatever its brand, and how far away they count.
+#: A SIM card's own number is not one: it passes the same checksum, and so does the phone's.
 #: A word also starts and ends where a name changes case, as in "customerCardNumber" and "PANNumber".
 _CARD_WORD: Final = re.compile(
     r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
-    r"(?i:(?:credit|debit|gift|bank|pay|check|master|charge|store|e)?cards?"
+    r"(?i:(?<!sim )(?<!sim-)(?:credit|debit|gift|bank|pay|check|master|charge|store|e)?cards?"
     r"(?:numbers?|num|no|nbr|nr|holders?|pan|data|info|details?|id|type)?"
     r"|(?:credit|debit|visa|amex|maestro|pan|payment|prepaid)s?|ccs?(?:num(?:ber)?|no)?|[ac]/c|c\.c|cv[vcn]|csc"
     r"|primary[ _-]?account|security[ _-]?code|(?:valid|good)[ _-]?(?:thru|through|until)"
@@ -114,7 +116,7 @@ _FRACTION: Final = re.compile(r"\d{10}")
 
 #: Words that name a credential. The name in an assignment must end with one of them.
 _CREDENTIAL_WORD: Final = (
-    r"(?:api[_-]?key|secret[_-]?key|access[_-]?key|secret|token|password|passwd|pwd)"
+    r"(?:api[ _-]?key|secret[ _-]?key|access[ _-]?key|secret|token|password|passwd|passphrase|pwd)"
 )
 
 #: For showing a credential's name in a flag (see `_mask_name`): the word it ends with, how a known key
@@ -123,28 +125,68 @@ _LAST_WORD: Final = re.compile(_CREDENTIAL_WORD + r"\Z", re.IGNORECASE)
 _KEY_START: Final = re.compile(r"(?<![A-Za-z0-9])(?:AKIA|AIza|eyJ|gh[pousr]_|glpat-|npm_|xox[abposr]-|[srp]k[-_])")
 _PLAIN_PART: Final = re.compile(r"(?:[a-z]{1,15}|[A-Z]{1,15}|[A-Z][a-z]{1,14})\d{0,4}|\d+")
 
-#: Assignment of a credential-like name to a value (for example "api_key = ..."). The
-#: name may carry a prefix joined by underscores or hyphens ("aws_secret_access_key",
-#: "db_password") and may be quoted, as a JSON key is.
-_KEY_VALUE: Final = re.compile(
-    r"(?<![A-Za-z0-9])(?P<name>(?:[A-Za-z0-9]+[_-])*" + _CREDENTIAL_WORD + r")"
-    r"[\"']?\s*[:=]\s*[\"']?(?P<value>[^\s\"',;]{8,})",
+#: A credential-like name and the mark that gives it a value: "api_key = ", '"password": ', "'token' => ",
+#: "secret := ", "password: string = ", and "name: DB_PASSWORD" with "value: " after it. The name may carry a prefix joined by underscores or hyphens
+#: ("aws_secret_access_key", "db_password") or by a change of case ("clientSecret"), and may be quoted, as a
+#: JSON key is. The prefix is bounded: an unbounded one takes time that grows with the square of its length.
+_NAME_START: Final = (
+    r"(?:(?<![A-Za-z0-9])|(?-i:(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))|(?<=\bPG)|(?<=\bDB))"
+)
+_NAMED: Final = re.compile(
+    _NAME_START + r"(?P<name>(?:[A-Za-z0-9]{1,40}[_-]){0,8}" + _CREDENTIAL_WORD + r")"
+    r"(?P<mark>\\?[\"'*_`]{1,3}(?P<index>\])?|</(?:b|strong|code|em|i)>)?\s*"
+    r"(?::=|=>|:\s*(?:str(?:ing)?|bytes)\s*=|"
+    # '"password", "value": ', but not the code 'token, value = '.
+    r"(?:(?<=[\"']),\s*|,\s*(?=\\?[\"']value))?(?<=[\s\"',])\\?[\"']?value\\?[\"']?\s*[:=]|[:=])"
+    r"(?P<after>[*_`]{1,3}|</(?:b|strong|code|em|i)>)?\s*"
+    # A mark around the value, or what a programming language puts before a string.
+    r"(?:(?P<open>[*`]{1,3})|(?-i:[bBrRuU@]{1,2}|[fF](?=[\"'][^\"'{\n]*[\"']))(?=[\"'])|"
+    r"(?:(?<==)|(?<== ))(?:\"\"(?=\")|''(?=')))?",
     re.IGNORECASE,
 )
 
+#: A mark that closes what stands between it and another one, with the punctuation after it.
+_CLOSING_MARK: Final = re.compile(r"[*_`]+[.,:;!?)]*\Z")
+#: An ordinary word with more words after it: "**Token:** Represents a unit of text".
+_ORDINARY: Final = re.compile(r"(?:[A-Z]?[a-z]+|[A-Z]+)(?:['\u2019-][A-Za-z][a-z]+|'s)?[.,:;!?)]*[ \t]+(?=[A-Za-z])")
+
+#: What may follow: eight or more characters without a space or a mark that ends a value, after a quote or not,
+#: or anything between two quotes on one line.
+_PLAIN_VALUE: Final = re.compile(r"\\?[\"']?([^\s\"',;\\][^\s\"',;]{7,255})")
+_QUOTED_VALUE: Final = re.compile(r"\\?([\"'])((?:(?!\\?\1)[^\n]){8,200})\\?\1")
+
+#: The same names in other notations: an XML element, and a command-line option followed by a space.
+_NAMED_OTHERWISE: Final = (
+    re.compile(
+        r"<[^<>\s/]{0,60}?" + _NAME_START + r"(?P<name>" + _CREDENTIAL_WORD + r")(?:\s[^<>\n]{0,200})?>"
+        r"(?P<value>[^\s<>][^<>\n]{7,200})</",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?<![\w-])--[A-Za-z0-9-]{0,60}?" + _NAME_START + r"(?P<name>" + _CREDENTIAL_WORD + r")"
+        r"\s+[\"']?(?P<value>[^\s\"',;-][^\s\"',;]{7,255})",
+        re.IGNORECASE,
+    ),
+)
+
+#: A token may stand beside an underscore ("keys_AKIA...csv"), but not inside a longer run of letters and digits.
+_EDGE: Final = r"(?<![A-Za-z0-9])"
+_END: Final = r"(?![A-Za-z0-9])"
+
 #: Credential formats with a recognizable prefix or header.
 _PREFIXED: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
-    ("aws_access_key_id", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b")),
+    ("aws_access_key_id", re.compile(_EDGE + r"A[KS]IA[0-9A-Z]{16}" + _END)),
+    ("github_token", re.compile(_EDGE + r"(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})" + _END)),
     ("api_key_sk", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
     # Any PEM or PGP private key header: RSA, EC, DSA, OPENSSH, ENCRYPTED, PGP ... BLOCK.
     ("private_key_block", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),
-    # An HTTP Authorization header with a known scheme.
+    # An HTTP Authorization header with a known scheme, as a header line or as a quoted name and value.
     (
         "authorization_header",
         re.compile(
-            r"\bauthorization\s*:\s*(?:bearer|basic|digest|token|negotiate|ntlm|apikey|bot|hawk|aws4-hmac-sha256)"
-            r"\s+[A-Za-z0-9._~+/-]{8,}=*",
+            r"\bauthorization\\?[\"']?\s*[:=,]\s*\\?[\"']?"
+            r"(?:bearer|basic|digest|token|negotiate|ntlm|apikey|bot|hawk|aws4-hmac-sha256)"
+            r"\s+(?P<value>[A-Za-z0-9._~+/-]{8,}=*)",
             re.IGNORECASE,
         ),
     ),
@@ -152,36 +194,110 @@ _PREFIXED: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     # digit or punctuation, so "bearer" in ordinary prose is not flagged.
     (
         "bearer_token",
-        re.compile(r"\bbearer\s+(?=[A-Za-z0-9._~+/-]*[0-9._~+/-])[A-Za-z0-9._~+/-]{16,}=*", re.IGNORECASE),
+        re.compile(
+            r"\bbearer\s+(?P<value>(?=[A-Za-z0-9._~+/-]*[0-9._~+/-])[A-Za-z0-9._~+/-]{16,}=*)", re.IGNORECASE
+        ),
     ),
     ("slack_token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")),
-    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("stripe_key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
-    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
-    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
-    # A signed JSON Web Token: header, claims and signature, the first two base64url JSON.
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
+    ("slack_app_token", re.compile(_EDGE + r"xapp-\d-[A-Z0-9]+-\d+-[a-f0-9]{32,}")),
+    ("slack_webhook", re.compile(r"hooks\.slack\.com/services/T\w{6,}/B\w{6,}/\w{20,}")),
+    ("google_api_key", re.compile(_EDGE + r"AIza[0-9A-Za-z_-]{35}\b")),
+    ("google_oauth", re.compile(_EDGE + r"(?:ya29\.[\w-]{40,}|GOCSPX-[\w-]{28})")),
+    ("stripe_key", re.compile(_EDGE + r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
+    ("gitlab_token", re.compile(_EDGE + r"glpat-[A-Za-z0-9_-]{20,}\b")),
+    ("npm_token", re.compile(_EDGE + r"npm_[A-Za-z0-9]{36}" + _END)),
+    ("pypi_token", re.compile(_EDGE + r"pypi-AgE[\w-]{50,}")),
+    ("huggingface_token", re.compile(_EDGE + r"hf_[A-Za-z0-9]{34}" + _END)),
+    ("sendgrid_key", re.compile(_EDGE + r"SG\.[\w-]{22}\.[\w-]{43}")),
+    ("shopify_token", re.compile(_EDGE + r"shp(?:at|ca|pa|ss)_[a-f0-9]{32}" + _END)),
+    ("digitalocean_token", re.compile(_EDGE + r"do[opr]_v1_[a-f0-9]{64}" + _END)),
+    ("vault_token", re.compile(_EDGE + r"hv[sb]\.[\w-]{24,}")),
+    ("azure_account_key", re.compile(r"\bAccountKey=[A-Za-z0-9+/]{20,}")),
+    # A password inside a URL: scheme://user:password@host.
+    (
+        "url_password",
+        re.compile(r"\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@\"'<>]{0,64}:(?P<value>[^\s/@\"'<>]{6,128})@", re.IGNORECASE),
+    ),
+    # A signed JSON Web Token: header, claims and signature, the first two base64url JSON. The lengths are
+    # bounded so that a text full of token starts is not read to its end from each of them.
+    (
+        "jwt",
+        re.compile(_EDGE + r"eyJ[A-Za-z0-9_-]{8,4096}\.eyJ[A-Za-z0-9_-]{8,16384}\.[A-Za-z0-9_-]{8,}"),
+    ),
 )
 
-#: A password stated in prose: "the password is hunter2hunter2".
+#: A password stated in prose: "the password is hunter2hunter2", "password was changed to ...".
 _PROSE_PASSWORD: Final = re.compile(
-    r"\b(?P<name>password|passcode|passphrase)\s+(?:is|was|=|:)\s+[\"']?(?P<value>[^\s\"',;]{6,})",
+    r"\b(?P<name>password|passcode|passphrase)\s+(?:is|was|=|:)(?P<said>:?\s+now:?|:)?\s+(?:(?:changed|set|reset|updated)\s+to\s+)?"
+    r"[*_`]{0,3}[\"']?(?P<value>[^\s\"',;][^\s\"',;]{5,255})",
     re.IGNORECASE,
 )
 
-#: Values that are documentation, not secrets: <...>, ${...}, {{...}}, xxx, ***, YOUR_...,
-#: or a value that starts with "example", "placeholder", "changeme" and similar. A value
-#: that only contains such a word (AWS's documented key ends in "EXAMPLEKEY") is still held.
+#: Values that are documentation, not secrets: <...>, ${...}, {{...}}, xxx, ***, ****1234, YOUR_..., MY_API_KEY,
+#: INSERT_KEY_HERE, $DB_PASSWORD, %DB_PASSWORD%, sk-xxxx, or a value that starts with "example", "placeholder",
+#: "changeme" and similar. A value that only contains such a word (AWS's documented key ends in "EXAMPLEKEY")
+#: is still held.
 _PLACEHOLDER: Final = re.compile(
-    r"^(?:<[^>]*>|\$\{[^}]*\}|\{\{.*\}\}|x{3,}|\*{3,}|your[_-].*|"
+    r"^(?:<[^>]*>|\$\{[^}]*\}|\{\{.*\}\}|x{3,}|\*{3,}\w{0,4}|(?:sk|pk)-[x.*]+|your[_-].*|"
+    r"(?-i:\$[A-Z][A-Z_]*|%[A-Z][A-Z_]*%)|"
+    r"(?:insert|enter|my|the)[_-](?:[a-z]+[_-]){0,3}(?:key|token|secret|password)(?:[_-]here)?|"
     r"(?:example|placeholder|changeme|change_me|redacted|dummy|sample|notreal|fake)\w*)$",
     re.IGNORECASE,
 )
 
-#: A US Social Security number in its written form. Numbers the SSA never issues are skipped.
-#: It may touch a word or a hyphen ("SSN123-45-6789", "SSN-123-45-6789"), but not another number.
+#: An unquoted value that is code which looks the secret up: "os.environ[...", "form.get(...", "config.password".
+#: A single name before a bracket is not enough: "abc(defgh1" is a possible password.
+_LOOKED_UP: Final = re.compile(
+    r"(?:[A-Za-z_]+\.)+[A-Za-z_]*[(\[]|(?:get)?env\(|(?:[A-Za-z_]+\.)+(?:[A-Za-z]+_)*" + _CREDENTIAL_WORD + r"[)\]},]*\Z",
+    re.IGNORECASE,
+)
+
+#: A secret written into the code beside the lookup, for when the lookup finds nothing: the argument after a
+#: name ('get("DB_PASSWORD", "...")'), or what follows "or", "else", "??", "||" or "? ... :". Looked for only
+#: where code starts, and to the end of the statement's line.
+_CODE_START: Final = re.compile(r"[A-Za-z_$][\w.$:>-]{0,200}\s*(?:[(\[?]|\|\||\bor\b|\bif\b)")
+_LINE_END: Final = re.compile(r"(?<![(\[,{ \t\r])[ \t\r]*\n(?!\s{0,80}(?:or\b|\?|\|\||:))")
+_FALLBACK_REACH: Final = 400
+_FALLBACK: Final = re.compile(
+    r"(?:(?:([\"'`])[^\"'`\n]{1,80}\1|(?P<call>(?i:get\w{0,20}|env|fetch|setdefault|pop)\(\s*[A-Za-z_][\w.]{0,80}))\s*,\s*"
+    r"(?:default\s*=\s*)?|\b(?:or|else)\b\s*|\?\?\s*|\|\|\s*|\?[^?:\n]{0,80}\s*:\s*)"
+    r"[bBrRuU]{0,2}([\"'`])(?P<value>(?:(?!\3)[^\n]){8,200})\3"
+)
+
+#: A fallback that is a word for a password or a whole template, and the name of a setting, such as "consumer_secret" in 'parser.get(SECTION, "consumer_secret")'.
+_NO_FALLBACK: Final = re.compile(
+    r"(?:password|passwd|secret|x+|\*+|%s|\$\{[^{}]*\}|\{[a-z_.]*\}|\{\{[^{}]*\}\}|%[({][^(){}]*[)}]s?|\$[A-Z][A-Z0-9_]*)\Z", re.IGNORECASE
+)
+_KEY_NAME: Final = re.compile(r"(?:[a-z]+_){1,4}(?:key|secret|token|password)\Z")
+
+#: Words that say something about a password and are not one: "the password is incorrect", "Password: required".
+#: They only count when no digit follows in the same sentence, which could be the password after all.
+_STATUS: Final = re.compile(
+    r"(?:required|incorrect|correct|invalid|expired|changed|stored|reset|updated|missing|hashed|encrypted|optional|"
+    r"disabled|enabled|protected|needed|unknown|never|always|case-sensitive)[.!?:)*_`]*(?=[\s,;]|\Z)"
+    r"(?![^.\n]{0,80}\d)",
+    re.IGNORECASE,
+)
+
+#: Values in a URL that are the word for a password, as documentation writes it.
+_WORD_FOR_IT: Final = re.compile(
+    r"(?:password|passwd|secret|\$[({].*|\{.*|%[({].*|%s|x+|\*+|(?-i:\$[A-Z][A-Z0-9_]*|\$[a-z_]+|%[A-Za-z_]+%))\Z",
+    re.IGNORECASE,
+)
+
+#: A US Social Security number in its written form, with a hyphen or any dash. Numbers the SSA never issues are
+#: skipped. It may touch a word or a hyphen ("SSN123-45-6789", "SSN-123-45-6789"), but not another number.
+_SSN_DASH: Final = rf"[{_DASHES}]"
 _SSN: Final = re.compile(
-    r"(?<!\d)(?<!\d-)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d|-\d)"
+    rf"(?<!\d)(?<!\d{_SSN_DASH})(?!000|666|9\d\d)\d{{3}}{_SSN_DASH}(?!00)\d{{2}}{_SSN_DASH}(?!0000)\d{{4}}"
+    rf"(?!\d|{_SSN_DASH}\d)"
+)
+#: The same number without hyphens, when a label says what it is: "SSN: 123456789", "social security number 123 45 6789".
+_SSN_LABELLED: Final = re.compile(
+    r"(?:(?<![A-Za-z])|(?-i:(?<=[a-z])(?=S)))(?:ssn|social[ _-]security(?:[ _-](?:number|num|no\.?))?)(?![A-Za-z])"
+    r"(?:\s?\(ssn\))?[\"'*_`>]{0,3}\s{0,3}(?:(?:number|num|no)\b\.?\s{0,3})?(?:[:=#]|is|was)?[*_`]{0,3}\s{0,3}[\"'*_`]{0,3}"
+    r"((?!000|666|9\d\d)\d{3}[ .]?(?!00)\d{2}[ .]?(?!0000)\d{4})(?!\d)",
+    re.IGNORECASE,
 )
 
 #: An IBAN, compact or in groups of four. Confirmed by its mod-97 check digits.
@@ -293,6 +409,84 @@ def _keep_card(found: dict[int, str], position: int, digits: str) -> None:
         found[position] = digits
 
 
+def _could_be_secret(text: str) -> bool:
+    """Text between quotes with a space in it is a secret only if it has a digit: "Enter your password" has none."""
+    return not re.search(r"\s", text) or bool(re.search(r"\d", text))
+
+
+def _marks(folded: str, match: re.Match[str]) -> tuple[bool, str]:
+    """Whether the name of a `_NAMED` match is a marked label ("**Password:** ..."), and the mark before its value.
+
+    A mark right after the colon closes the label when white space follows it, or when one like it opens the
+    label. Otherwise it belongs to the value: "DB_PASSWORD=_abc...".
+    """
+    labelled = bool(re.search(r"[*_`<]", match["mark"] or ""))
+    after = match["after"] or ""
+    if after:
+        before = folded[max(0, match.start() - 80) : match.start()].rpartition("\n")[2]
+        spaced = folded[match.end("after") : match.end("after") + 1].isspace()
+        if spaced or after[0] == "<" or re.search(r"(?<![A-Za-z0-9])" + re.escape(after) + r"(?:[A-Za-z0-9]|\Z)", before):
+            return True, match["open"] or ""
+        return labelled, folded[match.start("after") : match.end()]
+    return labelled, match["open"] or ""
+
+
+def _fallback(folded: str, at: int) -> int | None:
+    """Where the secret ends that stands beside a lookup starting at `at`, or None if there is none."""
+    if not _CODE_START.match(folded, at):
+        return None
+    reach = min(len(folded), at + _FALLBACK_REACH)
+    line = _LINE_END.search(folded, at, reach)
+    for match in _FALLBACK.finditer(folded, at, line.start() if line else reach):
+        value = match["value"]
+        if _could_be_secret(value) and not (
+            _PLACEHOLDER.match(value) or _STATUS.fullmatch(value) or _NO_FALLBACK.match(value)
+            or match["call"] and _KEY_NAME.match(value)
+        ):
+            return match.end()
+    return None
+
+
+def _named_values(folded: str) -> Iterator[tuple[int, int, str]]:
+    """Each credential-like name with a value that could be a secret, as its start, its end and the name."""
+    for match in _NAMED.finditer(folded):
+        at = match.end()
+        labelled, mark = _marks(folded, match)
+        in_quotes = folded.startswith(("\\", '"', "'"), at)
+        quoted, plain = _QUOTED_VALUE.match(folded, at), _PLAIN_VALUE.match(folded, at - len(mark))
+        backup = None if in_quotes else _fallback(folded, at)
+        if quoted and _could_be_secret(quoted[2]):
+            value, end = quoted[2], quoted.end()
+        elif backup is not None:
+            yield match.start(), backup, match["name"]
+            continue
+        elif plain:
+            value, end = plain[1], plain.end()
+        else:
+            continue
+        if mark:
+            closed = _CLOSING_MARK.search(value, len(mark))
+            if closed:  # the marks stand around the value and are not part of it
+                inner = value[len(mark) : closed.start()]
+                if len(inner) >= 8:
+                    value = inner
+                elif mark[0] != "_":  # an underscore may as well be part of a short secret
+                    continue
+        # Between quotes, a word such as "incorrect" is only a remark when it is all there is.
+        if _PLACEHOLDER.match(value) or (_STATUS.fullmatch(value) if in_quotes else _STATUS.match(folded, at)):
+            continue
+        if labelled and not in_quotes and not mark and _ORDINARY.match(folded, at):
+            continue
+        # After config["password"] = a value without quotes is always code.
+        if not in_quotes and (match["index"] or _LOOKED_UP.match(value)):
+            continue
+        yield match.start(), end, match["name"]
+    for pattern in _NAMED_OTHERWISE:
+        for match in pattern.finditer(folded):
+            if not _PLACEHOLDER.match(match["value"]):
+                yield match.start(), match.end(), match["name"]
+
+
 def _mask_name(name: str) -> str:
     """A credential's name without the parts that may themselves be a secret.
 
@@ -385,62 +579,39 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
             )
         )
 
-    for match in _KEY_VALUE.finditer(folded):
-        if full("CREDENTIAL"):
-            break
-        if _PLACEHOLDER.match(match.group("value")):
-            continue  # a documented placeholder, not a secret
-        taken.append(match.span())
-        flags.append(
-            Flag(
-                code="CREDENTIAL",
-                evidence=f"{_mask_name(match.group('name'))}=****",
-                offset=at(match.start()),
-                detail="credential-style assignment; check whether this value is live",
-            )
-        )
+    def credential(start: int, end: int, evidence: str, detail: str) -> None:
+        if not full("CREDENTIAL") and not any(start < t_end and t_start < end for t_start, t_end in taken):
+            taken.append((start, end))
+            flags.append(Flag(code="CREDENTIAL", evidence=f"{evidence}=****", offset=at(start), detail=detail))
 
+    for start, end, name in _named_values(folded):
+        credential(start, end, _mask_name(name),
+                   "credential-style assignment; check whether this value is live")
     for label, pattern in _PREFIXED:
         for match in pattern.finditer(folded):
-            if full("CREDENTIAL"):
-                break
-            start, end = match.span()
-            if any(start < t_end and t_start < end for t_start, t_end in taken):
+            value = match.groupdict().get("value")
+            if value and (_PLACEHOLDER.match(value) or label == "url_password" and _WORD_FOR_IT.match(value)):
                 continue
-            taken.append((start, end))
-            flags.append(
-                Flag(
-                    code="CREDENTIAL",
-                    evidence=f"{label}=****",
-                    offset=at(start),
-                    detail="credential format match; check whether this value is live",
-                )
-            )
-
+            credential(*match.span(), label, "credential format match; check whether this value is live")
     for match in _PROSE_PASSWORD.finditer(folded):
-        if full("CREDENTIAL"):
-            break
-        start, end = match.span()
-        if _PLACEHOLDER.match(match.group("value")) or any(start < te and ts < end for ts, te in taken):
+        value, quoted = match["value"].rstrip("*`"), folded[match.start("value") - 1] in "\"'"
+        if _PLACEHOLDER.match(value) or _STATUS.match(folded, match.start("value")):
             continue
-        taken.append((start, end))
-        flags.append(
-            Flag(
-                code="CREDENTIAL",
-                evidence=f"{match.group('name').lower()}=****",
-                offset=at(start),
-                detail="password stated in prose; check whether this value is live",
-            )
-        )
+        if match["said"] and _ORDINARY.match(folded, match.start("value")):
+            continue  # "The password is now managed by Okta."
+        if quoted or not _LOOKED_UP.match(value):
+            credential(*match.span(), match["name"].lower(), "password stated in prose; check whether this value is live")
 
-    for match in _SSN.finditer(folded):
+    numbers = {m.start(): m.group() for m in _SSN.finditer(folded)}
+    numbers.update((m.start(1), m.group(1)) for m in _SSN_LABELLED.finditer(folded))
+    for start, number in sorted(numbers.items()):
         if full("PERSONAL_ID"):
             break
         flags.append(
             Flag(
                 code="PERSONAL_ID",
-                evidence="***-**-" + match.group(0)[-4:],
-                offset=at(match.start()),
+                evidence="***-**-" + number[-4:],
+                offset=at(start),
                 detail="US Social Security number format; check for real personal data",
             )
         )
@@ -448,9 +619,12 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
     for match in _IBAN.finditer(folded):
         if full("FINANCIAL_ACCOUNT"):
             break
-        if not iban_valid(match.group(0)):
+        number = match.group(0)
+        while not iban_valid(number) and " " in number:  # a word or an amount after it was read as a last group
+            number = number.rpartition(" ")[0]
+        if not iban_valid(number):
             continue
-        compact = match.group(0).replace(" ", "")
+        compact = number.replace(" ", "")
         flags.append(
             Flag(
                 code="FINANCIAL_ACCOUNT",

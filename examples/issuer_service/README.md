@@ -13,7 +13,7 @@ run. It is an example, not part of the `zts` package, and it has not run in any 
 Run these on an account of their own, preferably a machine that is neither the application's nor the release service's.
 Both services and the operator commands use one account, because they share one state file.
 
-1. Install: `pip install "zts[cns,enforcer,trust] @ git+https://github.com/wking53214/ZTS.git@main"`, and copy this folder.
+1. Install: `pip install "zts[cns,enforcer,trust] @ git+https://github.com/wking53214/ZTS.git@<the commit you reviewed>"`, and copy this folder.
 2. Make the two signing keys. Each command prints an entry for the trust root:
    `python issuer.py keygen grant /etc/issuer/grant.key` and `python issuer.py keygen status /etc/issuer/status.key`
 3. Add both entries to the trust root through your review process (`examples/trust_root_repo/`). Copy the reviewed trust

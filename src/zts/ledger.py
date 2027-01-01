@@ -35,6 +35,7 @@ import hmac
 import json
 import os
 import secrets
+import stat
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -192,7 +193,8 @@ class ValLedger:
                 detail=detail,
                 payload_digest=self._fingerprint(payload),
                 previous=self.head,
-                extra=dict(extra),
+                # As it will read back from disk: a key that is a number becomes text, and its order with it.
+                extra=json.loads(json.dumps(extra)),
                 key_id=self.key_id,
             )
             entry.digest = entry.compute_digest()
@@ -238,6 +240,28 @@ class ValLedger:
             return False, "head mismatch: chain truncated or replaced"
         return True, "chain intact"
 
+    def verify_stored(self) -> tuple[bool, str]:
+        """Walk the chain in memory and, with a store, compare it with what is on disk now.
+
+        :meth:`verify` looks at this object's own copy, so it cannot see a file that was edited, shortened,
+        replaced or deleted while the process ran. A store without ``unchanged()`` is checked in memory only.
+
+        Every entry was verified when it was read or written, so it is enough that the file still has the
+        same bytes. Parsing it all again on each health probe held releases up for as long as it took.
+        """
+        ok, reason = self.verify()
+        unchanged = getattr(self._store, "unchanged", None)
+        if not ok or unchanged is None:
+            return ok, reason
+        try:
+            with self._lock, self._exclusive():
+                self._entries.extend(self._store.read_new(self.head, len(self._entries)))
+                check = unchanged()
+            same = check()
+        except Exception as exc:  # noqa: BLE001 - a file that cannot be read is not a file that verifies
+            return False, f"the stored ledger does not verify: {exc}"
+        return (True, "chain intact") if same else (False, "the stored ledger is not the chain this process wrote")
+
     def flush_anchor(self) -> bool:
         """Make the anchor publish the newest head now, if it publishes lazily.
 
@@ -282,10 +306,19 @@ class ValLedger:
                     self._entries.extend(self._store.read_new(self.head, len(self._entries)))
             if not self._entries:
                 return None, None
-            return behind(self._entries[-1].sequence), self._entries[-1]
+            newest = self._entries[-1]
+            reason = behind(newest.sequence)
+            others = getattr(self._anchor, "count_other_stamps", None)
+            if reason is not None and others is not None:
+                entries = self._entries
+                if others(lambda n: entries[n] if 0 <= n < len(entries) else None):
+                    reason = behind(newest.sequence)
+            return reason, newest
 
-    def verify_anchored(self) -> tuple[bool, str]:
+    def verify_anchored(self, *, walk: bool = True) -> tuple[bool, str]:
         """Walk the chain, then compare it with every head the anchor retained.
+
+        ``walk=False`` skips the walk, for a caller that has just had :meth:`verify_stored` succeed.
 
         Fails when there is no anchor, when the anchor holds nothing for a
         non-empty ledger, or when the chain no longer contains an anchored
@@ -300,7 +333,7 @@ class ValLedger:
         """
         if self._anchor is None:
             return False, "no anchor configured"
-        ok, reason = self.verify()
+        ok, reason = self.verify() if walk else (True, "")
         if not ok:
             return False, reason
         try:
@@ -312,11 +345,14 @@ class ValLedger:
                 heads = [] if only is None else [only]
         except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             return False, "anchor unavailable"
-        with self._lock:
-            if self._store is not None:
-                with self._exclusive():
-                    self._entries.extend(self._store.read_new(self.head, len(self._entries)))
-            entries = list(self._entries)
+        try:
+            with self._lock:
+                if self._store is not None:
+                    with self._exclusive():
+                        self._entries.extend(self._store.read_new(self.head, len(self._entries)))
+                entries = list(self._entries)
+        except Exception as exc:  # noqa: BLE001 - a ledger that cannot be read does not match its anchor
+            return False, f"the stored ledger cannot be read: {exc}"
         if not heads:
             return (False, "anchor holds no head") if entries else (True, "empty ledger, empty anchor")
         sequence, head = heads[-1]
@@ -359,10 +395,14 @@ def load_or_create_ledger_key(path: str | Path | None = None) -> bytes:
     except FileExistsError:
         # Another process created it between the read and the create. Use theirs.
         return _read_key(path)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(key)
-        handle.flush()
-        os.fsync(handle.fileno())
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        path.unlink(missing_ok=True)  # a full disk must not leave an empty key that blocks the next start
+        raise
     return key
 
 
@@ -372,6 +412,8 @@ def _read_key(path: Path) -> bytes:
         raise LedgerKeyError(f"{path} is not owned by the current user")
     if info.st_mode & 0o077:
         raise LedgerKeyError(f"{path} is readable by other users; set its mode to 600")
+    if not stat.S_ISREG(info.st_mode):
+        raise LedgerKeyError(f"{path} is not a regular file")
     key = path.read_bytes()
     if len(key) != 32:
         raise LedgerKeyError(f"{path} does not hold a 32-byte key")

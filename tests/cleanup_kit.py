@@ -38,6 +38,7 @@ def resource_warnings(action: Any) -> list[str]:
     import gc
     import warnings
 
+    gc.collect()  # what earlier tests left behind is reported now, not blamed on this action
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ResourceWarning)
         action()

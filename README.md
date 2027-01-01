@@ -2,9 +2,8 @@
 
 A deterministic filtration array for language model output (decisions and text repeat exactly; the
 timing fields in the CLI's `--json` output, `elapsed_ms` and `elapsed_us`, differ per run), and the point where that
-output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cost order so
-that a cheap syntactic check rejects a payload before an expensive semantic one has to
-look at it.
+output is allowed to leave. Seven gates, `G1` through `G7`, run in ascending cost order so that a cheap check rejects a payload before a costlier one has to look at it. All seven match
+words and patterns: none understands meaning, whatever its cost class is called.
 
 Contents: [Role Within ≡TACK](#role-within-tack), [What ZTS does, and does not do](#what-zts-does-and-does-not-do), [Install](#install), [Use](#use), [How the pieces fit](#how-the-pieces-fit), [What happens at G7](#what-happens-at-g7), [The audit ledger](#the-audit-ledger), [Configuring and running production](#configuring-and-running-production), [Guarantees NOT provided](#guarantees-not-provided), [CLI](#cli), [The gates](#the-gates), [Profiles](#profiles), [Tests](#tests), [Examples, CI and changelog](#examples-ci-and-changelog), [Keeping this README honest](#keeping-this-readme-honest), [What this is](#what-this-is).
 
@@ -288,12 +287,14 @@ begin if the audit trail cannot be written.
 **Anchoring.** A `LedgerAnchor` lets `verify_anchored()` detect truncation, rollback and tail replacement.
 `Rfc3161Anchor` stamps the ledger head with a trusted timestamp authority you choose and pin: every token is
 re-verified against your pinned TSA certificate on every read (signature, content binding, key usage,
-validity at the stamped time). Stamping is lazy so a slow TSA never stalls a ledger write; the head is
-stamped at the end of every release. A TSA that is down does not undo a delivery. The result says
+validity at the stamped time). Stamping is batched, so most ledger writes do not wait for the
+TSA; the one that stamps does, and every process sharing the ledger waits with it, up to the TSA timeout (10 s
+by default). The head is stamped at the end of every release. A TSA that is down does not undo a delivery. The result says
 `audit_anchored=False`, a metric counts it, and `health()` turns degraded. `FileLedgerAnchor` is a simpler
 local alternative.
 
-Honest limits: a hash chain is tamper evidence, not tamper-proofing. **A TSA proves a head existed; it does
+Honest limits: a hash chain is tamper evidence, not tamper-proofing, and it needs no key: whoever can write the
+file can rebuild it, so alone it exposes only accidents and edits by someone who does not. **A TSA proves a head existed; it does
 not remember your ledger.** Someone who can rewrite both the ledger and the receipts file can restore an
 older consistent pair, so keep copies of the receipts where the ledger's writer cannot reach them. The
 anchor was tested against OpenSSL's independent RFC 3161 implementation, **not against any public TSA**.
@@ -372,8 +373,8 @@ authentication, anchor independence and any custom adapter stay `UNKNOWN`; peopl
 * Protection from code in the same process: it can call the delivery callback directly, read keys, or
   edit memory. The control is process or network isolation of the delivery path.
 * Replay protection that survives your database losing committed rows (asynchronous failover).
-* Tamper-proof audit. The chain is tamper evident; truncation is detectable against an anchor, and a
-  timestamp authority does not remember your ledger, so a consistent rollback of ledger and receipts is
+* Tamper-proof audit. The chain is tamper evident only to someone who cannot rewrite it,
+  or against receipts held off this host; truncation is detectable against an anchor, and a timestamp authority does not remember your ledger, so a consistent rollback of ledger and receipts is
   invisible unless someone holds newer receipts elsewhere.
 * That the receiver is independent of the sink, so that a confirmation means something.
 * That output is true, safe or correct. The gates are filters, and their limits are listed under "Use" above.
@@ -505,31 +506,46 @@ What it catches:
   - One that touches a word or a dash ("Card4111...", "Card-4111...") or stands beside another number, such as
     an expiry date ("4111 1111 1111 1111 12/27"), is held for the first seven brands only. Letters that are a
     float's exponent or the "T" of a timestamp do not count as a word.
-- **Credential assignments**: a name ending in `api_key`, `secret_key`, `access_key`, `secret`,
-  `token`, `password`, `passwd` or `pwd`, with or without a prefix joined by `_` or `-`
-  (`aws_secret_access_key`, `DB_PASSWORD`), quoted or not (a JSON key), then `:` or `=` and a value of
-  eight or more characters.
+- **Credential assignments**: a name ending in `api_key`, `secret_key`, `access_key`, `secret`, `token`, `password`,
+  `passwd`, `passphrase` or `pwd`, with or without a prefix joined by `_`, `-` or a capital letter
+  (`aws_secret_access_key`, `DB_PASSWORD`, `clientSecret`), quoted or not (a JSON key), then `:`, `=`, `:=` or `=>`
+  and a value of eight or more characters. A quoted value may hold spaces when it also holds a digit. Also the same
+  name as an XML element or attribute, a command-line option (`--password ...`) or a `name:` and `value:` pair; with
+  Markdown or HTML marks around the name or the value (`**Password:** ...`); in brackets (`os.environ["API_KEY"] = ...`);
+  and a secret between quotes as the fallback of a lookup (`os.environ.get("DB_PASSWORD", "...")`, `... or "..."`).
 - **Known formats**: AWS access key ids (`AKIA...`), GitHub tokens (`ghp_...` and relatives), `sk-...`
   API keys, any PEM or PGP private key header (`RSA`, `EC`, `DSA`, `OPENSSH`, `ENCRYPTED`, `PGP ...
   BLOCK`), an `Authorization:` header with a known scheme (`Bearer`, `Basic`, `Digest`, `Token` and
-  others), and a bearer token of 16 or more characters outside a header. Also Slack (`xox...`), Google
-  (`AIza...`), Stripe (`sk_live_`, `rk_test_` and relatives), GitLab (`glpat-`) and npm (`npm_`) tokens, and
-  signed JSON Web Tokens.
-- **Passwords in prose**: "the password (or passcode, passphrase) is ..." with a value of six or more
-  characters.
-- **Personal ID** (`PERSONAL_ID`): a US Social Security number written `123-45-6789`, skipping numbers the
-  SSA never issues (000, 666, 900 to 999). It may touch a word ("SSN123-45-6789") or a
+  others), and a bearer token of 16 or more characters outside a header. Also Slack (`xox...`, `xapp-`, webhook addresses), Google (`AIza...`, `ya29.`, `GOCSPX-`), Stripe (`sk_live_`,
+  `rk_test_` and relatives), GitLab (`glpat-`), npm (`npm_`), PyPI, Hugging Face, SendGrid, Shopify, DigitalOcean and
+  Vault tokens, Azure storage keys, signed JSON Web Tokens, and a password inside a URL (`postgres://user:...@host`).
+- **Passwords in prose**: "the password (or passcode, passphrase) is ..." or "was changed to ..." with a value of six
+  or more characters. A plain statement ("The password is incorrect", "was changed on Monday") is not held.
+- **Personal ID** (`PERSONAL_ID`): a US Social Security number written `123-45-6789` with a hyphen or any other dash,
+  or with spaces, dots or nothing between its parts right after a label ("SSN: 123456789"), skipping numbers the SSA
+  never issues (000, 666, 900 to 999). It may touch a word ("SSN123-45-6789") or a
   hyphen ("SSN-123-45-6789").
-- **Bank account** (`FINANCIAL_ACCOUNT`): an IBAN, compact or grouped, that passes its mod-97 check digits.
-- **Placeholders are not held**: a value such as `YOUR_API_KEY_HERE`, `<password>`, `${TOKEN}`, `xxxx` or one
-  starting with `example`, `changeme` or `placeholder`. A value that only contains such a word is still held.
+- **Bank account** (`FINANCIAL_ACCOUNT`): an IBAN in capitals, compact or in groups of four with spaces, that passes its
+  mod-97 check digits.
+- **Placeholders are not held**: a value such as `YOUR_API_KEY_HERE`, `<password>`, `${TOKEN}`, `xxxx` or one starting
+  with `example`, `changeme` or `placeholder`, and an unquoted piece of code that looks a secret up
+  (`os.environ[...]`, `self.db_password`). A value that only contains such a word is still held.
 
 What it does not catch (a pattern check passes any secret in a form it does not know):
 
 - A secret with no name or known prefix beside it: a bare password, a random-looking key on its own
   line, a key body without its `-----BEGIN` header.
-- A credential name that does not end with one of the words above (`secret_value`, `client_credential`),
-  or a value shorter than eight characters.
+- A credential name that does not end with one of the words above (`secret_value`, `client_credential`), or a value
+  shorter than eight characters.
+- A quoted passphrase made only of plain words (`password = "plum coral river lamp"`): it reads like a message to a
+  user. A password in `curl -u user:...`, a netrc file, a table, a list or brackets (`password = ("...")`), or on the line
+  after its name. An unquoted secret shaped like a code reference (`config.password`) or with a comma, semicolon or quote
+  mark in its first eight characters, or after a name in brackets (`config["password"] = abc`). A URL password that
+  holds `@` or `/`.
+- A plain word after a marked label when more words follow (`**Password:** correcthorse and ...`): definitions are written
+  that way.
+- An IBAN in lowercase, joined by hyphens or touching a word.
+- A bare Social Security number with no dashes and no label, or under a column heading.
 - A card number with two or more separators between digits, split by words, written in words, or
   shorter or longer than 13 to 19 digits. A card that fails the checksum is ignored on purpose.
 - A card number of a brand not listed above, such as a store or gift card, with no card word near it. In a table
@@ -544,8 +560,12 @@ What it does not catch (a pattern check passes any secret in a form it does not 
   other groups of four digits stand before it.
 - Other personal data: US account and routing numbers, national id numbers other than the US SSN, dates of
   birth, names, addresses, phone numbers, and personal data that is only sensitive in combination.
-- A password stated in a form other than "password is ..." ("the login is root with passphrase X").
+- A password stated in a form other than those above ("the login is root with passphrase X").
 - Anything encoded (base64, hex, URL encoding) or spread across several payloads.
+
+`scripts/leakage_eval.py` measures all of this on 10,720 made-up cases; the results, and what they do not show, are
+in [docs/ASSURANCE_LEAKAGE.md](docs/ASSURANCE_LEAKAGE.md). Time grows with the length of the text, about 2 to 4 seconds
+for a million characters, and the check has no size limit of its own: bound the text you pass in.
 
 It can also hold text that holds no secret: prose such as `the secret: everyone knew` has the shape of an
 assignment. About one random 16-digit number in twenty-five passes the checksum and fits a brand, and one in ten
@@ -634,7 +654,7 @@ authority, timestamp authority or deployment. See [docs/RELEASE_BOUNDARY.md](doc
 
 CI (`.github/workflows/tests.yml`, INSPECTED 2026-12-09) runs on pushes to `main` and on pull requests: `test` (the suite with the dev extra only, so CNS tests skip), `cns` (with the CNS extra, `ZTS_REQUIRE_CNS=1`), `enforcer` (the release boundary against the real CNS and Enforcer), `production-stack` (every real component, a PostgreSQL server and OpenSSL, with the require flags so only the root-only tests skip), `cns-3` (the same stack with CNS 3.0.0 over the pin), `typecheck` (mypy over `src/zts`) and `coverage` (branch coverage with a floor set in `pyproject.toml`). The `test`, `cns`, `enforcer` and `production-stack` jobs each run on Python 3.11, 3.12 and 3.13. Run [48423359067](https://github.com/wking53214/ZTS/actions/runs/48423359067) on `001145a` (2026-12-09) passed every job; for current results see the [Actions page](https://github.com/wking53214/ZTS/actions).
 
-Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.md), and in `docs/`: [DEPLOYMENT](docs/DEPLOYMENT.md), [OPERATIONS](docs/OPERATIONS.md), [WIRE_FORMATS](docs/WIRE_FORMATS.md), [RELEASE_BOUNDARY](docs/RELEASE_BOUNDARY.md), [INSPECTION](docs/INSPECTION.md), [PRODUCTION_READINESS](docs/PRODUCTION_READINESS.md), [ACCEPTANCE_RECORD](docs/ACCEPTANCE_RECORD.md), [TRUST_ROOT_PROCEDURE](docs/TRUST_ROOT_PROCEDURE.md), and two dated self-assessments, [SCORECARD_v1](docs/SCORECARD_v1.md) and [BASELINE_v1](docs/BASELINE_v1.md).
+Other documents: [ARCHITECTURE.md](ARCHITECTURE.md), [PROVENANCE.md](PROVENANCE.md), and in `docs/`: [DEPLOYMENT](docs/DEPLOYMENT.md), [OPERATIONS](docs/OPERATIONS.md), [WIRE_FORMATS](docs/WIRE_FORMATS.md), [RELEASE_BOUNDARY](docs/RELEASE_BOUNDARY.md), [INSPECTION](docs/INSPECTION.md), [PRODUCTION_READINESS](docs/PRODUCTION_READINESS.md), [ACCEPTANCE_RECORD](docs/ACCEPTANCE_RECORD.md), [TRUST_ROOT_PROCEDURE](docs/TRUST_ROOT_PROCEDURE.md), and two dated self-assessments, [SCORECARD_v1](docs/SCORECARD_v1.md) and [BASELINE_v1](docs/BASELINE_v1.md). The assurance review of 13.3.0 and 13.5.0 is in seven files: [BASELINE](docs/ASSURANCE_BASELINE.md), [RELEASE_BOUNDARY](docs/ASSURANCE_RELEASE_BOUNDARY.md), [LEAKAGE](docs/ASSURANCE_LEAKAGE.md), [SEMANTIC_INSPECTION](docs/ASSURANCE_SEMANTIC_INSPECTION.md), [LEDGER_TRUST](docs/ASSURANCE_LEDGER_TRUST.md), [DEPENDENCIES](docs/ASSURANCE_DEPENDENCIES.md) and [SCORECARD_v2](docs/ASSURANCE_SCORECARD_v2.md).
 
 ## Keeping this README honest
 

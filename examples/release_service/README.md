@@ -49,6 +49,13 @@ says itself before asking the tower:
 | `BUSY` | every slot is in use (`max_concurrent`, default 8). Try again |
 | `SERVICE_ERROR` (outcome `service_error`) | something unexpected; the log has the detail, the caller gets none |
 
+**Status.** A line `{"status": true}` from a listed account is answered with `status`, `failed`, `inflight` and `metrics`:
+the signals `docs/OPERATIONS.md` section 4 says to alert on.
+
+**Stopping.** On SIGTERM the service takes no new requests, lets accepted ones finish and answers them, for at most
+`stop_timeout` seconds (default 60; keep systemd's `TimeoutStopSec` above it, its default of 90 is). It exits 1 if one was
+still running: then look for it in the ledger.
+
 ## Deploying it
 
 1. Build the isolation layout (`../isolation/setup_accounts.sh`) and copy this folder to `/opt/zts/release_service`.

@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+### 13.5.0: faults found by an assurance review are fixed (2027-01-01)
+
+The review, its evidence and what stays open are in `docs/ASSURANCE_*.md`. No public name was removed.
+
+**Release boundary**
+- An interrupt (a job runner's time limit, Ctrl-C) while ZTS waited for the gate could report "denied" and deliver
+  later. The call is now abandoned. A gate `timeout` too large to wait for, or infinite, is refused.
+- A sink, confirmer or provider that raises `CancelledError` or `SystemExit` no longer leaves a release without an
+  outcome in the ledger, the metrics and the events.
+- **Behaviour change:** readiness and `production=True` fail a gate that is not ZTS's own around the real Enforcer,
+  and an Ed25519 verifier when `cryptography` is not installed.
+
+- `grant_state` says `unknown`, not `unspent`, when Enforcer was called and no decision came back, and `spent` once
+  Enforcer allowed, even if the release was interrupted before the delivery step.
+- A release that ends because the ledger takes no entry is now counted (`LEDGER_UNAVAILABLE`) and logged. The error is
+  still raised. Before, the alert for a failing ledger never fired.
+- New reason codes: `RELEASE_INTERRUPTED`, and `TRUST_ROOT_UNAVAILABLE` when an identity could not be checked because the
+  database behind the trust root is down (it read as a forged identity). New metric: `audit_write_failures`.
+  `audit_durable` is now true on a denial whose record was written durably; it was always false.
+- The example release service finishes accepted releases on SIGTERM instead of dropping them, and answers a status request.
+
+**Ledger, replay and trust**
+- Forked processes no longer share a file lock or a database connection, which could corrupt the ledger or let a
+  spent grant through. An interrupted or failed write no longer blocks other writers or ruins an anchor or receipts
+  file.
+- `ValLedger.verify_stored()` compares the ledger in memory with the file, and `health()` uses it, so an edited or
+  deleted file shows. Releases are not held up while it reads.
+- Stamps made by another process on the same ledger count, once their token verifies for that exact entry, so an
+  idle process no longer refuses releases.
+- New health check `receipt_export_gap`: receipts that never left the host stay reported until `resend()` sends them.
+  `resend()` raises `ReceiptConflictError` for a conflict.
+- **Behaviour change:** a ledger line that is not exactly what ZTS writes (repeated keys, another encoding) is refused.
+  So are an UNLOGGED replay table and a rollback mark that others can write or that alone was deleted.
+- New: `schema=` on both PostgreSQL stores. Commits are made durable and silent connections time out unless the DSN
+  says otherwise.
+- HTTP calls keep their one deadline during the TLS handshake and when the server closes the connection, and no longer
+  drop the query string. `resend()` goes past a conflicting receipt and reports it at the end.
+
+**Leakage check**
+- **Behaviour change, more is held:** passwords in URLs, names joined by a capital letter, more notations, more vendors'
+  tokens, quoted values with spaces, and Social Security numbers with other dashes or after a label.
+- **Behaviour change, less is held:** statements about passwords ("The password is incorrect"), placeholders, code that
+  looks a secret up, and SIM card numbers.
+- Markdown labels, fallbacks beside a lookup, more code notations, and IBANs followed by a currency are held.
+- On 10,720 made-up cases: 74% of all sensitive ones held (60% in 13.3.0), 98.5% of the kinds the README claims (93.5%),
+  and 6% of harmless ones held (23%).
+- Some inputs took time that grew with the square of their length: 32 KB of "a_" took 14 seconds in the
+  leakage check, 16 KB of "I/" took 21 in G6. All measured shapes now grow in step with length.
+
+**Evidence and inspection**
+- `provenance` checks every piece of a quote: a made-up figure in a short piece passed before. A quote of marks only
+  proves nothing, and a tiny claim no longer covers a whole payload under `strict`.
+- An inspector's answer is read once, inside its timeout. A curly apostrophe no longer drops a true contradiction.
+  `EscalationQueue.open()` returns a copy.
+
+**Packaging and wording**
+- The package is marked as typed (`py.typed`), and the source archive holds everything its tests need.
+- The licence is declared in the current format; setuptools ends support for the old one on 2027-02-18.
+- Corrected: a slow timestamp authority does stall the write that stamps; dispositions and reviews advise the caller
+  and the tower does not read them; what "tamper evident" needs.
+
 ### The override gate (G1) reads the text that is delivered
 
 - **Behaviour change:** G5 removes flattery after G1 has run, and a cut could join the two halves of an instruction
@@ -18,7 +79,8 @@
 - Maestro, Mir, RuPay, Troy, Verve, UATP, 13-digit Visa and older JCB and Diners Club ranges are on the list for
   numbers that stand alone.
 - Nothing is held that was not held before. Measured on random numbers, before and after: a list of ten four-digit
-  numbers 23% and 11%, ten years 19% and 0%, five long decimals 41% and 0%, one 16-digit id 10% and 4%.
+  numbers 23% and 11%, ten years 19% and 0%, five
+  long decimals separated by commas 41% and 0% (1% to 5% when separated by spaces, tabs or line breaks), one 16-digit id 10% and 4%.
 - Tests: `tests/test_card_brands.py`. One test in `tests/test_touching_words.py` stated that the checksum alone
   decides for a number that stands alone. It was replaced, since that is no longer so.
 - **Fixed:** `run()` made its intake, gate and generator-timeout ledger writes on the event loop's own thread, so a slow

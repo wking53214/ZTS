@@ -96,7 +96,7 @@ finally resolves to. Symbolic links are allowed, since configuration systems use
 so a directory made writable later is noticed. The file is opened once and its owner, mode and kind are read from
 that open file, so it cannot be swapped between the check and the read.
 
-Unknown fields, duplicate ids, a wrong id, roles other than `grant`/`status`, statuses other than
+Unknown fields, duplicate ids, a wrong id, roles other than `grant`, `status` and `identity`, statuses other than
 `active`/`revoked`, and a window that ends before it starts are refused, and the whole file is refused with
 them. The file is re-read when it changes. A change that breaks it makes **every** proof and status answer
 fail until it is fixed; there is no fallback to the old contents.

@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import math
 import re
 import threading
 from collections.abc import Callable
@@ -88,8 +89,12 @@ class ReleaseReason:
     CANCELLED = "RELEASE_CANCELLED"
     SHUTTING_DOWN = "SHUTTING_DOWN"
     ENFORCER_TIMEOUT = "ENFORCER_TIMEOUT"
+    #: The thread waiting for Enforcer was interrupted. The call it left behind can no longer deliver.
+    INTERRUPTED = "RELEASE_INTERRUPTED"
     PROOF_PROVIDER_TIMEOUT = "PROOF_PROVIDER_TIMEOUT"
     POLICY_CHANGED = "POLICY_CHANGED"
+    #: The trust-root serial store did not answer, so the identity could not be checked.
+    TRUST_ROOT_UNAVAILABLE = "TRUST_ROOT_UNAVAILABLE"
     INVARIANT_VIOLATED = "PRODUCTION_INVARIANT_VIOLATED"
     IDENTITY_NOT_AUTHENTICATED = "IDENTITY_NOT_AUTHENTICATED"
     #: The ledger anchor has fallen too far behind the ledger; no new release is attempted until it catches up.
@@ -105,7 +110,9 @@ class ReleaseReason:
 class ReleaseState:
     """The values of ``TowerResult.release_outcome``. Each is a different fact; none is a synonym.
 
-    denied                      An authorization or precondition check said no. Nothing was spent.
+    denied                      An authorization or precondition check said no, or no answer came in time.
+                                Nothing was delivered. ``grant_state`` says whether the grant can still be
+                                used: "unspent", "spent" (a replay), or "unknown" (treat it as spent).
     not_attempted               No attempt reached an authority: nothing configured, a sieve breach,
                                 no release request, the audit write-ahead failed, or shutting down.
     failed_before_delivery      Enforcer allowed and the grant is spent, but ZTS stopped before the
@@ -146,8 +153,16 @@ NOT_ATTEMPTED_REASONS = frozenset({
 #: Reasons after which Enforcer may or may not have consumed the grant.
 GRANT_STATE_UNKNOWN_REASONS = frozenset({
     ReleaseReason.ENFORCER_TIMEOUT,
+    ReleaseReason.INTERRUPTED,
     "REPLAY_STORE_ERROR",
 })
+
+#: Enforcer's refusal of a grant that an earlier release already used.
+_REPLAYED = "GRANT_REPLAYED"
+
+#: The two exceptions that mean the program was told to stop. They are recorded and then passed on.
+#: Every other exception from an adapter, asyncio.CancelledError included, is that adapter failing.
+_STOP = (KeyboardInterrupt, SystemExit)
 
 
 class CallTimeout(Exception):
@@ -160,9 +175,17 @@ def call_with_timeout(fn: Callable[..., Any], timeout: float | None, *args: Any)
     A timeout abandons the wait, not the call: Python cannot stop a thread. Anything
     that could still act after the caller gave up must check its own abandoned flag
     (see the release gate). ``timeout=None`` calls ``fn`` inline.
+
+    Whatever ``fn`` raises arrives as an ``Exception``. On its own thread a ``SystemExit`` or an
+    ``asyncio.CancelledError`` is a failure of ``fn``, not a request to stop the caller.
     """
     if timeout is None:
-        return fn(*args)
+        try:
+            return fn(*args)
+        except _STOP:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - see the docstring
+            raise _as_failure(exc) from None
     box: dict[str, Any] = {}
     done = threading.Event()
 
@@ -178,8 +201,12 @@ def call_with_timeout(fn: Callable[..., Any], timeout: float | None, *args: Any)
     if not done.wait(timeout):
         raise CallTimeout(f"no answer within {timeout}s")
     if "error" in box:
-        raise box["error"]
+        raise _as_failure(box["error"])
     return box["value"]
+
+
+def _as_failure(exc: BaseException) -> Exception:
+    return exc if isinstance(exc, Exception) else RuntimeError(f"the call ended with {type(exc).__name__}")
 
 
 class EnforcerUnavailableError(RuntimeError):
@@ -354,7 +381,7 @@ class EnforcerReleaseGate:
     """
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in ("timeout", "identity_verifier") and self.__dict__.get("_sealed"):
+        if name in ("timeout", "identity_verifier", "_reask", "_sealed") and self.__dict__.get("_sealed"):
             raise AttributeError(f"{name} is fixed after construction; build a new gate")
         object.__setattr__(self, name, value)
 
@@ -373,8 +400,9 @@ class EnforcerReleaseGate:
         if not isinstance(policy_version, str) or not policy_version.strip():
             raise ValueError("policy_version is required")
         self._enforcer = enforcer
-        if timeout is not None and (not isinstance(timeout, (int, float)) or timeout <= 0):
-            raise ValueError("timeout must be a positive number of seconds, or None")
+        if timeout is not None and (not isinstance(timeout, (int, float)) or not 0 < timeout <= threading.TIMEOUT_MAX
+                                    or not math.isfinite(timeout)):
+            raise ValueError("timeout must be a positive, finite number of seconds that a wait can take, or None")
         self._policy_version = policy_version
         self._dock = dock if dock is not None else CNSDock()
         #: Bounds the proof provider and the whole Enforcer call (proof verification,
@@ -428,6 +456,7 @@ class EnforcerReleaseGate:
         profile: str,
         action: Callable[[str], Any],
         cancelled: Callable[[], bool] | None = None,
+        on_stop: Callable[[ReleaseOutcome], object] | None = None,
     ) -> ReleaseOutcome:
         """Run ``action(payload)`` if and only if Enforcer allows this exact release.
 
@@ -440,6 +469,9 @@ class EnforcerReleaseGate:
         the envelope was built from, and runs inside Enforcer's guarded call,
         after its allow decision. Anything the action raises is reported, not
         propagated; ``ReleaseAbort`` means it stopped before any effect.
+
+        The exception to that is being told to stop (``KeyboardInterrupt``, ``SystemExit``): ``on_stop``
+        receives the outcome so far, so it can be recorded, and the exception then continues.
         """
         if not callable(action):
             raise TypeError("action must be callable")
@@ -448,12 +480,19 @@ class EnforcerReleaseGate:
             return self._release(request, payload, profile, action, state, cancelled)
         except _Deny as denial:
             return self._outcome(state, request, profile, denial.reason)
-        except Exception as exc:  # fail closed: an unexpected error is a denial  # noqa: BLE001
+        except BaseException as exc:  # fail closed: an unexpected error is a denial
             if isinstance(exc, ReleaseAbort):
                 return self._outcome(state, request, profile, exc.reason)
             if state.started:
-                return self._outcome(state, request, profile, ReleaseReason.ACTION_FAILED)
-            return self._outcome(state, request, profile, ReleaseReason.ENFORCER_ERROR)
+                reason = ReleaseReason.ACTION_FAILED
+            else:
+                reason = ReleaseReason.INTERRUPTED if state.abandoned else ReleaseReason.ENFORCER_ERROR
+            outcome = self._outcome(state, request, profile, reason)
+            if isinstance(exc, _STOP):
+                if on_stop is not None:
+                    on_stop(outcome)
+                raise
+            return outcome
 
     # ------------------------------------------------------------ internals
 
@@ -570,6 +609,7 @@ class EnforcerReleaseGate:
             state.completed = True
             return value
 
+        state.asked = True
         outcome = self._execute_bounded(envelope, proof, guarded, state)
 
         decision = getattr(outcome, "decision", None)
@@ -591,6 +631,23 @@ class EnforcerReleaseGate:
             return self._outcome(state, request, profile, ReleaseReason.ALLOWED)
         raise _Deny(ReleaseReason.ENFORCER_ERROR)
 
+    def _identity_outage(self, identity: Any) -> bool:
+        """Was the identity refused because the store behind its trust root is not answering?
+
+        The identity check answers only yes or no, so an outage looked like a forged identity and set off the
+        alarm for an attack. This changes the reason reported, never the refusal. Without an identity check
+        the grant is what fails, and Enforcer reports that as PROOF_INVALID.
+        """
+        ask = getattr(self.identity_verifier, "outage", None)
+        if not callable(ask):
+            return False
+        try:
+            return call_with_timeout(ask, self.timeout, identity) is True
+        except CallTimeout:
+            return True
+        except Exception:  # noqa: BLE001 - any other failure keeps the reason already found
+            return False
+
     def _takes_on_allow(self) -> bool:
         """Whether the Enforcer in use accepts ``on_allow``. Asked per call, never cached."""
         try:
@@ -605,6 +662,10 @@ class EnforcerReleaseGate:
         delivery callback, ``abandoned`` is set under the same lock the callback
         takes, so the callback refuses when it arrives. If the callback is already
         running, delivery is in progress and is waited for rather than abandoned.
+
+        The wait itself can be broken by an exception a signal handler raises in this thread (a job
+        runner's time limit, Ctrl-C). The caller then stops waiting just as it does on a timeout, so the
+        call is abandoned in the same way: without that, it would deliver after a denial was reported.
         """
         extra: dict[str, Any] = {}
         if self._takes_on_allow():
@@ -622,15 +683,22 @@ class EnforcerReleaseGate:
             finally:
                 done.set()
 
-        threading.Thread(target=runner, daemon=True).start()
-        if not done.wait(self.timeout):
+        try:
+            threading.Thread(target=runner, daemon=True).start()
+            if not done.wait(self.timeout):
+                with state.lock:
+                    if not state.started:
+                        state.abandoned = True
+                        raise _Deny(ReleaseReason.ENFORCER_TIMEOUT)
+                done.wait()  # delivery began; it cannot be taken back, so wait for it
+        except _Deny:
+            raise
+        except BaseException:
             with state.lock:
-                if not state.started:
-                    state.abandoned = True
-                    raise _Deny(ReleaseReason.ENFORCER_TIMEOUT)
-            done.wait()  # delivery began; it cannot be taken back, so wait for it
+                state.abandoned = not state.started
+            raise
         if "error" in box:
-            raise box["error"]
+            raise _as_failure(box["error"])
         return box["value"]
 
     def _reask_status_now(self, enforcer: Any, envelope: Any, proof: Any) -> None:
@@ -707,7 +775,8 @@ class EnforcerReleaseGate:
             except Exception:  # includes CallTimeout: an authenticator that cannot answer is a no  # noqa: BLE001
                 ok = False
             if not ok:
-                raise _Deny(ReleaseReason.IDENTITY_NOT_AUTHENTICATED)
+                raise _Deny(ReleaseReason.TRUST_ROOT_UNAVAILABLE if self._identity_outage(request.identity)
+                            else ReleaseReason.IDENTITY_NOT_AUTHENTICATED)
 
     def _outcome(
         self,
@@ -717,8 +786,9 @@ class EnforcerReleaseGate:
         reason: str,
     ) -> ReleaseOutcome:
         candidate = state.candidate
-        known = request if isinstance(request, ReleaseRequest) else None
-        artifact = getattr(known, "artifact", None)
+        # What Enforcer decided on, once there is an envelope: the request object is the caller's.
+        known = candidate or (request if isinstance(request, ReleaseRequest) else None)
+        artifact = getattr(request, "artifact", None)
         decided = ""
         if state.decision:
             decided = str(state.decision.get("evaluated_at", ""))
@@ -736,8 +806,9 @@ class EnforcerReleaseGate:
             decided_at=decided or _now(),
             decision=state.decision,
             grant_state=(
-                "spent" if state.authorized
+                "spent" if state.authorized or reason == _REPLAYED or (state.decision or {}).get("status") == "ALLOW"
                 else "unknown" if reason in GRANT_STATE_UNKNOWN_REASONS
+                or state.asked and state.decision is None and reason == ReleaseReason.ENFORCER_ERROR
                 else "unspent"
             ),
             value=state.value if state.released else None,
@@ -759,6 +830,7 @@ class _State:
     candidate: ReleaseCandidate | None = None
     decision: dict[str, object] | None = None
     authorized: bool = False
+    asked: bool = False  # Enforcer was called, so it may have spent the grant
     started: bool = False
     completed: bool = False
     released: bool = False

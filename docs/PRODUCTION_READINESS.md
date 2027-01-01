@@ -19,7 +19,7 @@ review could observe.
 |---|---|---|
 | Release only inside Enforcer's guarded call; denial never reaches the callback | `zts.release`, `zts.tower` | `tests/test_release_boundary.py`, run through both `enforce()` and `run()` |
 | Six distinct release states, independent delivery confirmation | `ReleaseState`, `Tower._conclude` | `tests/test_release_states.py` |
-| Durable, fsynced, cross-process append-only ledger; torn-write recovery; refuses to auto-heal corruption | `zts.ledger_store` | `tests/test_ledger_durable.py`, including 4 real processes writing one chain |
+| Durable, fsynced, cross-process ledger that ZTS only appends to; torn-write recovery; refuses to auto-heal corruption | `zts.ledger_store` | `tests/test_ledger_durable.py`, including 4 real processes writing one chain |
 | File-backed ledger anchor; detection of truncation, rollback, tail replacement | `FileLedgerAnchor`, `ValLedger.verify_anchored` | `tests/test_ledger_durable.py`, `tests/test_release_residual.py` |
 | `run()` off the event loop; cooperative cancellation; bounded grant provider and Enforcer call; late-arrival guard; graceful shutdown | `zts.tower`, `zts.release` | `tests/test_release_async.py` |
 | Release controls sealed after construction; decision-time production invariant | `zts.tower` | `tests/test_release_containment.py` |
@@ -58,13 +58,13 @@ and each of those is a fixture, not evidence about a real issuer, authority or T
 Enforcer 0.1.2 (PR #9, commit `e4d5688`, which ZTS now pins) adds the read-only `verifier`, `revalidator` and `replay_store`
 properties. ZTS uses them for readiness and for the status re-ask (`reask_status=True`). The 0.1.1 changes follow.
 
-Authorized, additive and backward compatible; merged to Enforcer `main` as PR #7 (commit `b2ee452`), which ZTS now pins:
+Authorized, additive and backward compatible; merged to Enforcer `main` as PR #7 (commit `b2ee452`), which ZTS pinned before 0.1.2:
 
 * `execute(..., on_allow=)` hands the caller the ALLOW decision before the callback, so a release that aborts
   after the grant is spent keeps its decision record. ZTS uses it when present.
 * `Enforcer.describe()` and `SQLiteReplayStore.describe()`: public accessors for verifier id, revalidator
-  id, limits and replay-store durability. ZTS's checks still read private attributes today and fall back
-  safely; moving them to `describe()` is a follow-up now that 0.1.1 is merged and pinned.
+  id, limits and replay-store durability. ZTS's checks read these and the 0.1.2 properties, and no private
+  attribute of Enforcer.
 * Replay retention: the store records each grant's expiry (databases from 0.1.0 are upgraded in place) and
   `prune()` removes only records for grants that expired longer ago than a grace period, which is safe
   because an expired grant is refused before the store is consulted. Rows with no recorded expiry are never
@@ -90,10 +90,10 @@ keys absent from every output scanned. Findings, and their disposition:
 | Readiness said PASS for a status client with TLS verification off, for `verify-ca`, and for an anchor never reached | **Fixed** (FAIL, UNKNOWN, UNKNOWN) |
 | The tower's seal left the content sieve, time budget, signature key and the seal flag assignable | **Fixed**; reaching inside a sealed object is still possible in-process (a tested known limit) |
 | Receipts had no export path | **Added**: `on_receipt`; where it writes is the operator's |
-| Status and TSA timeouts were per operation, not a total deadline: a server sending a byte at a time kept a 1 s timeout from firing for over 12 s | **Fixed**: one deadline covers the TLS handshake, the request and the whole response; a watchdog closes the socket. **Not covered**: name resolution and the TCP connect (they block in the operating system); the gate's `timeout` still bounds the release itself |
+| Status and TSA timeouts were per operation, not a total deadline: a server sending a byte at a time kept a 1 s timeout from firing for over 12 s | **Fixed**: one deadline covers the TLS handshake, the request and the whole response; a watchdog closes the socket (since 13.5.0 also during the TLS handshake and when the server closes the connection after its answer). **Not covered**: name resolution and the TCP connect (they block in the operating system); the gate's `timeout` still bounds the release itself |
 | Trust-root file: duplicate JSON keys resolved to the last; the parent directory and symlinks were not checked; the file was checked by path and then read by path | **Fixed**: repeated keys and NaN are refused; every directory that decides what the name means (parents, symlink targets followed one step at a time, the resolved file) must be owned by this user or root and not writable by others (a sticky directory like `/tmp` is accepted), checked on every use; the file is opened once and checked and read from that descriptor; only regular files up to 1 MiB |
 | Calling the delivery callback directly bypasses everything | **Not solvable in a library**: process isolation |
-| Readiness read several private Enforcer attributes and never looked at Enforcer's own limits | **Fixed where a public interface exists**: identifiers, replay-store facts and limits come from `Enforcer.describe()` (and can only produce FAIL or UNKNOWN, never PASS); ZTS's own classes got public read-only accessors; a new `enforcer_policy` check reads the limits. **Left**: Enforcer exposes no accessor for the adapter objects, so three reads of its private attributes remain in one helper (`ops._adapters`); an identifier string would not be enough, because a custom adapter can copy it |
+| Readiness read several private Enforcer attributes and never looked at Enforcer's own limits | **Fixed where a public interface exists**: identifiers, replay-store facts and limits come from `Enforcer.describe()` (and can only produce FAIL or UNKNOWN, never PASS); ZTS's own classes got public read-only accessors; a new `enforcer_policy` check reads the limits. **Closed since**: Enforcer 0.1.2 exposes the adapter objects as public properties, which `ops._adapters` reads; an identifier string would not be enough, because a custom adapter can copy it |
 
 ## What cannot be established from source
 

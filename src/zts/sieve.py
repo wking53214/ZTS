@@ -14,7 +14,9 @@ from __future__ import annotations
 import re
 import time
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 
 from . import patterns
 from .causality import causality_flags
@@ -130,7 +132,9 @@ def _protected_spans(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, 
 
 
 def _inside(spans: Sequence[tuple[int, int]], start: int, end: int) -> bool:
-    return any(lo <= start and end <= hi for lo, hi in spans)
+    """Whether one of `spans`, which are in order and do not overlap, holds start:end."""
+    i = bisect_right(spans, start, key=lambda span: span[0]) - 1
+    return i >= 0 and end <= spans[i][1]
 
 
 def _chunk(text: str, start: int, end: int) -> tuple[int, int]:
@@ -147,11 +151,25 @@ def _chunk(text: str, start: int, end: int) -> tuple[int, int]:
     return lo, hi
 
 
-def _sentence(text: str, lo: int, hi: int) -> str:
-    """The sentence (or line) holding text[lo:hi]."""
+def _sentence(text: str, lo: int, hi: int) -> tuple[int, int]:
+    """The bounds of the sentence (or line) holding text[lo:hi]."""
     start = max(text.rfind(c, 0, lo) for c in ".!?\n") + 1
     ends = [i for i in (text.find(c, hi) for c in ".!?\n") if i != -1]
-    return text[start:min(ends) if ends else len(text)]
+    return start, min(ends) if ends else len(text)
+
+
+@dataclass
+class _Seen:
+    """What G6 worked out for the last pronoun and can use again for the next one.
+
+    A long run without a space ("I/I/I/...") or a long sentence may hold thousands of pronouns. Reading all of
+    it again for each one takes time that grows with the square of its length.
+    """
+
+    chunk: tuple[int, int] = (0, 0)
+    action: str | None = None
+    sentence: tuple[int, int] = (0, 0)
+    shouted: bool = False
 
 
 def _previous_word(text: str, lo: int) -> tuple[str, int, int] | None:
@@ -171,6 +189,8 @@ def _classify_pronoun(
     text: str,
     match: re.Match[str],
     spans: tuple[list[tuple[int, int]], list[tuple[int, int]]] = ([], []),
+    spelled: list[tuple[int, int]] | None = None,
+    seen: _Seen | None = None,
 ) -> str:
     """Decide what G6 does with one match: skip it, remove it, or report it and keep it.
 
@@ -178,29 +198,35 @@ def _classify_pronoun(
     A match inside an address, link, code or number is not a pronoun at all. A real
     pronoun that cannot be cut out cleanly (a contraction, an "I/we" pair) or that might
     be something else ("Phase I", "US" in shouted text) is reported and left in place,
-    which holds the payload instead of changing what it says.
+    which holds the payload instead of changing what it says. `spelled` holds the spans of the
+    spelled-out words in the text, when the caller has them: finding them again for each match is slow.
+    `seen` is kept by the caller from one match to the next, in order, for the same reason.
     """
     word = match.group(0)
+    if spelled is None:
+        spelled = [m.span() for m in SPACED_LETTERS.finditer(text)]
     quotes, code = spans
     if _inside(code, *match.span()):
         return _SKIP  # inside a code span: an identifier, not a pronoun
-    if any(m.start() <= match.start() and match.end() <= m.end() for m in SPACED_LETTERS.finditer(text)):
+    if _inside(spelled, *match.span()):
         return _SKIP  # one letter of a spelled-out word ("I g n o r e"); G1 reads the word
     if _inside(quotes, *match.span()):
         return _KEEP  # someone else's words: reported, never cut
-    lo, hi = _chunk(text, match.start(), match.end())
-    core = text[lo:hi]
-    if core != word:
-        if match.start() == lo and _CONTRACTION.match(core):
+    seen = _Seen() if seen is None else seen
+    if not (seen.chunk[0] <= match.start() and match.end() <= seen.chunk[1]):
+        seen.chunk, seen.action = _chunk(text, match.start(), match.end()), None
+    lo, hi = seen.chunk
+    if (lo, hi) != match.span():
+        if match.start() == lo and _CONTRACTION.match(text[lo:hi]):
             return _SKIP if word == "US" else _KEEP  # "the US's economy" is the country
-        parts = [p for p in re.split(r"[/\-–—]", core) if p]
-        if parts and all(patterns.PPA.fullmatch(p) for p in parts):
-            return _KEEP
-        if _IDENTIFIER.search(core) or all(p.isalpha() and p.isupper() for p in parts):
-            return _SKIP
-        return _KEEP
+        if seen.action is None:
+            seen.action = _classify_joined(text[lo:hi])
+        return seen.action
     if word == "US":
-        if not any(c.islower() for c in _sentence(text, lo, hi)):
+        if not (seen.sentence[0] <= lo and hi <= seen.sentence[1]):
+            seen.sentence = _sentence(text, lo, hi)
+            seen.shouted = not any(c.islower() for c in text[slice(*seen.sentence)])
+        if seen.shouted:
             return _KEEP  # shouted text, "PLEASE TELL US": "US" may be the pronoun
         return _SKIP  # the country
     if word == "I":
@@ -208,13 +234,26 @@ def _classify_pronoun(
         if before is not None:
             prev, plo, phi = before
             joined = text[phi:lo].isspace()  # nothing but space between the two words
-            earlier = text[:plo].rstrip().rstrip(_FRAME_OPEN).rstrip()
-            sentence_start = not earlier or earlier[-1] in ".!?" or "\n" in text[len(earlier):plo]
+            cut = plo  # where the text before that word ends, without spaces and opening marks
+            for skip in (str.isspace, _FRAME_OPEN.__contains__, str.isspace):
+                while cut > 0 and skip(text[cut - 1]):
+                    cut -= 1
+            sentence_start = cut == 0 or text[cut - 1] in ".!?" or "\n" in text[cut:plo]
             series = prev.lower() in _NUMBERED_SERIES
             capitalized_mid_sentence = prev[:1].isupper() and not sentence_start
             if joined and prev.isalpha() and (series or capitalized_mid_sentence):
                 return _KEEP  # "Phase I", "World War I": maybe a Roman numeral
     return _REMOVE
+
+
+def _classify_joined(core: str) -> str:
+    """What to do with a pronoun joined to something else, as in "I/we", "I/O" or "me@example.com"."""
+    parts = [p for p in re.split(r"[/\-–—]", core) if p]
+    if parts and all(patterns.PPA.fullmatch(p) for p in parts):
+        return _KEEP
+    if _IDENTIFIER.search(core) or all(p.isalpha() and p.isupper() for p in parts):
+        return _SKIP
+    return _KEEP
 
 
 def gate_ppa(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
@@ -230,8 +269,10 @@ def gate_ppa(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:
     removals: list[tuple[int, int]] = []
     keep = False
     spans = _protected_spans(payload)
+    spelled = [m.span() for m in SPACED_LETTERS.finditer(payload)]
+    seen = _Seen()
     for match in patterns.PPA.finditer(payload):
-        action = _classify_pronoun(payload, match, spans)
+        action = _classify_pronoun(payload, match, spans, spelled, seen)
         if action == _SKIP:
             continue
         if action == _KEEP:
@@ -329,12 +370,11 @@ def _snd_removable(text: str, match: re.Match[str], spans: tuple[list[tuple[int,
     start, end = match.span()
     if _inside(spans[0], start, end) or _inside(spans[1], start, end):
         return False  # quoted or code: not the assistant's own voice
-    rest = text[end:]
-    if _NEGATION_AFTER.match(rest):
+    if _NEGATION_AFTER.match(text, end):
         return False  # "Certainly not": the word carries the answer
     if match.group(0).lower() == "certainly":
         return True  # an intensifier before any other word: cutting it keeps the claim
-    return bool(_PUNCT_AFTER.match(rest))
+    return bool(_PUNCT_AFTER.match(text, end))
 
 
 def gate_snd(payload: str, ctx: GateContext) -> tuple[str, list[Finding]]:

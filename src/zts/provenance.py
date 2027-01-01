@@ -55,6 +55,7 @@ _QUOTES = str.maketrans(
     {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"}
 )
 _NUMBER = re.compile(r"\d[\d,.]*")
+_GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
 
 #: Codes that hold the payload on every setting.
@@ -135,26 +136,32 @@ class ProvenanceReport:
         }
 
 
-def _clean(text: str) -> str:
+def clean(text: str) -> str:
+    """Text as the quote checks compare it: one case, plain quote marks and dashes, no emphasis marks or extra space."""
     text = text.replace("*", "").replace("`", "").translate(_QUOTES)
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def quote_pieces(quote: str) -> list[str]:
     """The parts of a quote that must each appear, split at an ellipsis."""
-    out = []
-    for part in _SKIP.split(quote):
-        part = part.strip(" .")
-        if len(part) >= MIN_PIECE:
-            out.append(part)
-    return out
+    pieces = [p for p in (part.strip(" .") for part in _SKIP.split(quote)) if clean(p)]
+    # Every piece is checked. One of them must be long enough, after cleaning, to prove anything.
+    return pieces if any(len(clean(p)) >= MIN_PIECE for p in pieces) else []
+
+
+def _appears(piece: str, document: str) -> bool:
+    """Is a cleaned piece in the cleaned document? A short one must stand there as a word, not inside another."""
+    if len(piece) >= MIN_PIECE:
+        return piece in document
+    return re.search(rf"(?<!\w){re.escape(piece)}(?!\w)", document) is not None
 
 
 def numbers_not_in_quote(claim: str, quote: str) -> list[str]:
     """Numbers the claim states that the quote never contains."""
 
     def nums(t: str) -> set[str]:
-        return {n.strip(".,").replace(",", "") for n in _NUMBER.findall(t)}
+        found = (n.strip(".,") for n in _NUMBER.findall(t))
+        return {n.replace(",", "") if _GROUPED.fullmatch(n) else n for n in found}
 
     return sorted(nums(claim) - nums(quote))
 
@@ -186,7 +193,7 @@ def _check(
     require_fingerprint: bool,
 ) -> ProvenanceReport:
     report = ProvenanceReport(strict=strict)
-    payload = _clean(text)
+    payload = clean(text)
     covered: list[str] = []
 
     def add(code: str, detail: str, entry: int = -1) -> None:
@@ -195,7 +202,7 @@ def _check(
 
     for i, e in enumerate(entries):
         report.entries_checked += 1
-        claim = _clean(e.claim)
+        claim = clean(e.claim)
         if not claim or claim not in payload:
             add("CLAIM_NOT_IN_PAYLOAD", "the recorded claim does not appear in the payload", i)
         else:
@@ -218,8 +225,8 @@ def _check(
         if not pieces:
             add("QUOTE_TOO_SHORT", "no piece of the quote is long enough to prove anything", i)
         else:
-            document = _clean(data.decode("utf-8", errors="replace"))
-            missing = [p for p in pieces if _clean(p) not in document]
+            document = clean(data.decode("utf-8", errors="replace"))
+            missing = [p for p in pieces if not _appears(clean(p), document)]
             if missing:
                 add(
                     "QUOTE_NOT_IN_SOURCE",
@@ -232,8 +239,8 @@ def _check(
             add("NUMBER_NOT_IN_QUOTE", f"claim states {', '.join(extra)}, which the quote does not contain", i)
 
     for sentence in _sentences(text):
-        s = _clean(sentence)
-        if not any(c in s or s in c for c in covered):
+        s = clean(sentence)
+        if not any(s in c or (c in s and len(c.split()) >= MIN_CLAIM_WORDS) for c in covered):
             add(UNCITED, "a sentence in the payload has no entry in the side record")
     return report
 
@@ -277,6 +284,7 @@ __all__ = [
     "SourceEntry",
     "check_provenance",
     "check_record",
+    "clean",
     "numbers_not_in_quote",
     "quote_pieces",
 ]

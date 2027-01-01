@@ -1,7 +1,8 @@
 # Inspection, evidence, dispositions and human review
 
 Added 2026-12-01 (the 9.5 mission, stages 4 to 8). Four modules sit beside the gate array.
-They can stop an artifact. None of them can release one: release needs an Enforcer grant at
+They advise the caller: the tower does not read them, so a REJECT or a pending review stops
+an artifact only when the caller acts on it. None of them can release one: release needs an Enforcer grant at
 G7, exactly as before. `tests/test_release_boundary_inspection.py` checks that none of them
 imports the release path, and that a PASS disposition plus a cleared review release nothing
 without a grant, through both the synchronous and the asynchronous path.
@@ -33,7 +34,7 @@ inspector's behaviour. Every run ends in one state:
 | `cancelled` | The cancel event was set before an answer. |
 | `malformed` | The answer was not a sequence of findings, or a span ran past the artifact. |
 
-The report records the artifact's SHA-256. The inspector gets a copy of the context and a
+The answer is read once, inside the timeout. The report records the artifact's SHA-256. The inspector gets a copy of the context and a
 string it cannot change. `InspectionCoverage` keeps the deterministic result and each
 semantic report apart; `states()` lists them one by one, and `semantic_completed` is True
 only when at least one inspector ran and all completed.
@@ -55,8 +56,9 @@ inspector says backs each claim (`Link`s from claims to `Source`s) and classifie
 | `not_evaluable` | Nothing usable. Reported, never guessed. |
 
 One mechanical check: when a link quotes its source, the quote must appear in the source's
-text (case and spacing ignored). A quote that is not there is a fabricated citation: the
-link is dropped and noted. A model's disagreement is noted but is not evidence.
+text (case, spacing, emphasis marks and curly quote marks ignored). A quote that is not there is a fabricated
+citation: the link is dropped and noted. So is a quote under 8 characters offered as support. A claim that keeps
+its class but carries such a note shows up as an informational item in the disposition. A model's disagreement is noted but is not evidence.
 
 ## 3. Risk classes and dispositions (`zts.disposition`)
 

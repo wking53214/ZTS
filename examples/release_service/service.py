@@ -11,6 +11,9 @@ Protocol. One request per connection: a single line of JSON, then the service an
                            "verified": bool, "signature": str}}
     response {"released": bool, "outcome": str, "reason_code": str, "authorized": bool}
 
+A monitor sends ``{"status": true}`` from a listed account and gets the tower's ``health()`` instead: the
+status, the names of the failed checks, and the counters docs/OPERATIONS.md says to alert on.
+
 ``outcome`` is the tower's release outcome (denied, not_attempted, failed_before_delivery, delivery_unknown, delivered_*), or
 ``refused`` when the service itself said no before the tower was asked (bad request, caller not allowed, too large, busy).
 Nothing else ever comes back: no key, no credential, no ledger line, no exception text.
@@ -37,6 +40,7 @@ import stat
 import struct
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -48,7 +52,7 @@ MAX_GRANT_BYTES = 8192
 REQUEST_FIELDS = frozenset({"release_id", "scope", "text", "grant", "identity"})
 IDENTITY_FIELDS = frozenset({"tenant_id", "subject_id", "roles", "trust_level", "authentication_method", "verified", "signature"})
 CONFIG_KEYS = frozenset({"socket_path", "socket_mode", "socket_group", "callers", "tower_factory", "max_request_bytes",
-                         "max_concurrent", "read_timeout"})
+                         "max_concurrent", "read_timeout", "stop_timeout"})
 
 
 def refusal(reason: str) -> dict[str, Any]:
@@ -110,7 +114,7 @@ class ReleaseService:
             self._require_ready(tower)
         self._tower, self._policy = tower, policy
         self._max, self._timeout, self._peer_uid = max_request_bytes, read_timeout, peer_uid
-        self._slots = threading.BoundedSemaphore(max_concurrent)
+        self._slots, self._slot_count = threading.BoundedSemaphore(max_concurrent), max_concurrent
         self._stop = threading.Event()
         self._server: socket.socket | None = None
         from zts.cns import CNSDock
@@ -148,6 +152,11 @@ class ReleaseService:
             body = strict_json(raw)
         except Rejected:
             return refusal("BAD_REQUEST")
+        if set(body) == {"status"} and body["status"] is True:
+            if uid not in self._policy.rules:
+                return refusal("CALLER_NOT_ALLOWED")
+            health = self._tower.health()
+            return {key: health[key] for key in ("status", "failed", "inflight", "metrics")}
         parsed = self._parse(body)
         if parsed is None:
             return refusal("BAD_REQUEST")
@@ -202,9 +211,10 @@ class ReleaseService:
     # --------------------------------------------------------------------------- the socket
 
     def _read_line(self, conn: socket.socket) -> bytes | None:
-        conn.settimeout(self._timeout)
+        end = time.monotonic() + self._timeout  # for the whole line: a byte at a time must not hold a slot for good
         data = b""
         while b"\n" not in data:
+            conn.settimeout(max(0.001, end - time.monotonic()))
             chunk = conn.recv(65536)
             if not chunk:
                 break
@@ -223,6 +233,7 @@ class ReleaseService:
                 except (OSError, struct.error):
                     return
                 try:
+                    conn.settimeout(self._timeout)
                     conn.sendall(json.dumps(response, separators=(",", ":")).encode() + b"\n")
                 except OSError:
                     pass  # the caller went away; the release, if any, is already recorded in the ledger
@@ -284,6 +295,18 @@ class ReleaseService:
                 continue
             threading.Thread(target=self._serve_one, args=(conn,), daemon=True).start()
 
+    def drain(self, timeout: float) -> bool:
+        """After :meth:`stop`: let what was accepted finish and be answered, then close the tower.
+
+        False means a release was still running when the time was up. It may or may not have arrived: see
+        "after a crash" in docs/DEPLOYMENT.md. A client that is still sending its request does not count.
+        """
+        end = time.monotonic() + timeout
+        for _ in range(self._slot_count):
+            if not self._slots.acquire(timeout=max(0.0, end - time.monotonic())):
+                break
+        return self._tower.close(max(0.0, end - time.monotonic()))
+
     def stop(self) -> None:
         self._stop.set()
         if self._server is not None:
@@ -336,6 +359,10 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, lambda *_: service.stop())
     LOG.info("release service listening on %s", config["socket_path"])
     service.serve_forever()
+    if not service.drain(float(config.get("stop_timeout", 60.0))):
+        LOG.error("stopped with a release still running: check the ledger for one without a final entry")
+        return 1
+    LOG.info("release service stopped; every accepted release finished")
     return 0
 
 

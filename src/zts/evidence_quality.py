@@ -17,7 +17,9 @@ Each claim gets one class:
 Who says that a source supports or contradicts a claim is the caller or an inspector,
 recorded as a Link. One thing ZTS checks itself: when a link quotes its source, the
 quote must appear in that source's text. A quote that is not there (a fabricated
-citation) is dropped from the assessment and noted.
+citation) is dropped from the assessment and noted, and so is one too short to prove support.
+The comparison is the one ``zts.provenance`` uses, so a curly apostrophe or an emphasis mark does
+not turn a true quote into a false one.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+
+from .provenance import MIN_PIECE, clean
 
 
 class EvidenceClass(Enum):
@@ -92,10 +96,6 @@ class ClaimAssessment:
     notes: tuple[str, ...] = ()
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.lower().split())
-
-
 def extract_claims(text: str) -> list[Claim]:
     """Declarative sentences of three words or more, numbered c1, c2, ... Questions are skipped.
 
@@ -127,7 +127,12 @@ def assess(claims: Sequence[Claim], sources: Iterable[Source], links: Iterable[L
         if link.quote:
             if source.text is None:
                 notes[link.claim_id].append(f"quote from {source.source_id!r} cannot be checked: no source text")
-            elif _norm(link.quote) not in _norm(source.text):
+            elif len(clean(link.quote)) < MIN_PIECE and link.relation is Relation.SUPPORTS:
+                notes[link.claim_id].append(
+                    f"quote attributed to {source.source_id!r} is too short to prove anything; link dropped"
+                )
+                continue
+            elif clean(link.quote) not in clean(source.text):
                 notes[link.claim_id].append(
                     f"quote attributed to {source.source_id!r} is not in that source; link dropped"
                 )

@@ -11,7 +11,9 @@ What it guarantees, in order of importance:
    for a sequence already stored is refused with 409 and nothing is written: that is either a bug or an attack, and the
    operator should be told (log it, alarm on 409).
 3. With a verifier configured, a receipt whose timestamp token does not verify against the pinned authority certificate is
-   refused (422) and nothing is written, so a compromised host cannot fill the audit copy with junk.
+   refused (422) and nothing is written. That stops made-up and backdated tokens. It does not stop a compromised host from
+   sending junk: a timestamp authority stamps any hash for anyone, so the host can have a false head stamped and sent. What
+   it cannot do is replace a receipt already stored, or put an earlier time on a new one.
 4. The bucket's own Object Lock, not this code, is what makes stored receipts permanent.
 
 Request: POST a JSON receipt (the dict ZTS's anchor writes: gen_time, head, sequence, token) with
@@ -115,7 +117,9 @@ def tsa_verifier(certificates: list[bytes | str]) -> Callable[[dict[str, Any]], 
 
     def verify(receipt: dict[str, Any]) -> None:
         token = base64.b64decode(receipt["token"], validate=True)
-        verify_token(token, head_digest(receipt["sequence"], receipt["head"]), pinned)
+        stamped = verify_token(token, head_digest(receipt["sequence"], receipt["head"]), pinned)
+        if datetime.fromisoformat(receipt["gen_time"]) != stamped:
+            raise ValueError("gen_time is not the time in the token")
 
     return verify
 

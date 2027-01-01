@@ -51,8 +51,8 @@ def _tls(ca_file: str | None) -> ssl.SSLContext | None:
 
 def build_tower(config: dict) -> DeterministicIntegrityTower:
     dsn = Path(REPLAY_DSN_FILE).read_text(encoding="utf-8").strip()
-    trust = FileTrustRoot(TRUST_ROOT_FILE, serial_store=PostgresSerialStore(dsn, create=False))
-    replay = PostgresReplayStore(dsn, create=False)
+    trust = FileTrustRoot(TRUST_ROOT_FILE, serial_store=PostgresSerialStore(dsn, schema="public", create=False))
+    replay = PostgresReplayStore(dsn, schema="public", create=False)
     anchor = Rfc3161Anchor(TSA_URL, [Path(TSA_CERT_FILE).read_bytes()], RECEIPTS_FILE, timeout=10.0,
                            on_receipt=RECEIPT_EXPORT)
     ledger = ValLedger(key=load_or_create_ledger_key(LEDGER_KEY_FILE), store=FileLedgerStore(LEDGER_FILE), anchor=anchor)

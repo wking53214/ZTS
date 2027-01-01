@@ -15,7 +15,7 @@ against real AWS.** Do the trial in section 5 before you rely on it.
 |---|---|---|
 | The releasing host | one bearer token for this endpoint | add receipts. Cannot read, change or delete any |
 | The receiver (Lambda) | an IAM role for this bucket only | write new objects, read them back to compare |
-| Nobody, including the account root | | delete or shorten a COMPLIANCE-locked object before its date |
+| Nobody, including the account root (AWS's documented behaviour; not tested here) | | delete or shorten a COMPLIANCE-locked object before its date |
 
 If the releasing host also held AWS credentials for this bucket, the separation would be gone. It must not.
 
