@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from release_kit import (
@@ -24,7 +25,7 @@ from release_kit import (
     tap_entries,
 )
 
-from zts import ReleaseState, TowerClosedError
+from zts import ReleaseState, TowerClosedError, release
 
 
 class SlowSink(Sink):
@@ -276,10 +277,42 @@ def test_a_hung_status_source_times_out_and_a_late_allow_cannot_deliver(tmp_path
     assert s.sink.calls == []
 
 
-def test_a_timeout_that_fires_during_delivery_waits_for_the_delivery_instead_of_abandoning_it(tmp_path):
-    sink = SlowSink(0.6)
+def test_a_timeout_that_fires_during_delivery_waits_for_the_delivery_instead_of_abandoning_it(tmp_path, monkeypatch):
+    # No race with the clock: the gate's timer expires only once delivery has begun, and delivery ends only
+    # after the gate's next step. With a real 0.2 s timer a slow CI machine timed out before delivery began.
+    began, next_step, fired = threading.Event(), threading.Event(), []
+
+    class HeldSink(Sink):
+        def __call__(self, output, signature):
+            began.set()
+            assert next_step.wait(30), "the gate neither waited for the delivery nor gave up on it"
+            super().__call__(output, signature)
+
+    class ExpiresDuringDelivery(threading.Event):
+        def wait(self, timeout=None):
+            if timeout is None:  # the gate chose to wait for the delivery
+                next_step.set()
+                return super().wait(30)
+            if timeout != 0.2:  # not the gate's timer
+                return super().wait(timeout)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline and not began.is_set():
+                if super().wait(0.01):
+                    return True  # an earlier bounded call simply finished in time
+            fired.append(timeout)
+            return False
+
+    sink = HeldSink()
     s = build(tmp_path, sink=sink, gate_timeout=0.2)
-    r = run(s, "sync", request(s))
+    # Only the release module sees the stand-in; the threading library and everything else keep the real one.
+    monkeypatch.setattr(release, "threading", SimpleNamespace(
+        Event=ExpiresDuringDelivery, Thread=threading.Thread, Lock=threading.Lock))
+    try:
+        r = run(s, "sync", request(s))
+    finally:
+        monkeypatch.undo()
+        next_step.set()
+    assert fired == [0.2], "the gate's timer must expire exactly once, during delivery"
     assert len(sink.calls) == 1, "delivery had begun, so it was waited for"
     assert r.release_outcome == ReleaseState.DELIVERED and r.released
 
