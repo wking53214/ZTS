@@ -163,6 +163,9 @@ def test_the_unfinished_release_helper_in_the_guide_finds_exactly_the_releases_w
             ledger.log("TAP", status, "x", "payload", release_id=rid)
     ledger.log("G1", "RELEASING", "not a release entry", "payload", release_id="z")  # other layers are ignored
     assert find(ledger) == ["a", "e", "f"]
+    for rid in ("a", "f"):
+        ledger.log("TAP", "RECONCILED", "the receiver holds it", release_id=rid)
+    assert find(ledger) == ["e"], "a reconciled release is no longer listed"
 
 
 

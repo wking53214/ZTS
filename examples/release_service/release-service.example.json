@@ -8,5 +8,6 @@
   "tower_factory": "assemble_example:build_tower",
   "max_request_bytes": 262144,
   "max_concurrent": 8,
-  "read_timeout": 10
+  "read_timeout": 10,
+  "stop_timeout": 60
 }

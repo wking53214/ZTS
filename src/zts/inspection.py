@@ -176,7 +176,10 @@ def run_inspection(
     digest = artifact_digest(artifact)
     if inspector is None:
         return InspectionReport("none", InspectionState.NOT_CONFIGURED, digest, reason="no inspector configured")
-    name = str(getattr(inspector, "name", "") or type(inspector).__name__)
+    try:
+        name = str(getattr(inspector, "name", "") or type(inspector).__name__)
+    except Exception:  # noqa: BLE001 - a name that cannot be read must not stop the run
+        name = type(inspector).__name__
     if cancel is not None and cancel.is_set():
         return InspectionReport(name, InspectionState.CANCELLED, digest, reason="cancelled before start")
 
@@ -186,7 +189,10 @@ def run_inspection(
 
     def work() -> None:
         try:
-            box["result"] = inspector.inspect(artifact, frozen_context)
+            answer = inspector.inspect(artifact, frozen_context)
+            # Walked once, here: iterating can run the inspector's code, so it belongs inside the timeout.
+            ok = isinstance(answer, Sequence) and not isinstance(answer, (str, bytes))
+            box["result"] = tuple(answer) if ok else answer
         except InspectorUnavailable as exc:
             box["unavailable"] = str(exc) or "inspector unavailable"
         except Exception as exc:  # noqa: BLE001 - any inspector failure becomes FAILED, never PASS
@@ -246,7 +252,10 @@ class InspectionCoverage:
         if not self.semantic:
             out["semantic"] = InspectionState.NOT_CONFIGURED.value
         for report in self.semantic:
-            out[f"semantic:{report.inspector}"] = report.state.value
+            key, n = f"semantic:{report.inspector}", 2
+            while key in out:  # two runs with one name are two facts
+                key, n = f"semantic:{report.inspector}#{n}", n + 1
+            out[key] = report.state.value
         return out
 
     @property

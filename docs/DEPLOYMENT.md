@@ -95,8 +95,8 @@ Run once as the admin, then the SQL:
 from zts.replay_postgres import PostgresReplayStore, PostgresSerialStore
 
 ADMIN_DSN = "host=db.internal dbname=zts user=zts_admin sslmode=verify-full sslrootcert=/etc/zts/db-ca.pem"
-PostgresReplayStore(ADMIN_DSN).close()   # creates the replay table, owned by the admin
-PostgresSerialStore(ADMIN_DSN).close()   # creates the trust-root serial table
+PostgresReplayStore(ADMIN_DSN, schema="public").close()   # creates the replay table, owned by the admin
+PostgresSerialStore(ADMIN_DSN, schema="public").close()   # creates the trust-root serial table
 ```
 
 ```sql
@@ -110,6 +110,8 @@ GRANT SELECT, DELETE ON zts_consumed_grants TO zts_pruner;
 GRANT SELECT, INSERT, UPDATE ON zts_trust_serial TO zts_release;
 ```
 
+* **Schema.** The SQL above is for the schema `public`. For another one, run `CREATE SCHEMA zts;` as the admin first,
+  pass `schema="zts"` everywhere, and write `zts` in the `GRANT USAGE` line and before each table name.
 * **TLS.** Put `sslmode=verify-full` and the CA file in the DSN. `verify-ca` is reported UNKNOWN because it does not
   check the host name. Authentication (client certificates, passwords from a secret store) is yours; keep secrets out of the DSN.
 * **Durability.** An asynchronously replicated standby that is promoted can forget a spent grant. Use synchronous
@@ -165,8 +167,8 @@ from zts.trust import Ed25519GrantVerifier, FileTrustRoot
 
 DSN = "host=db.internal dbname=zts user=zts_release sslmode=verify-full sslrootcert=/etc/zts/db-ca.pem"
 
-trust = FileTrustRoot("/etc/zts/trust.json", serial_store=PostgresSerialStore(DSN, create=False))
-replay = PostgresReplayStore(DSN, create=False)
+trust = FileTrustRoot("/etc/zts/trust.json", serial_store=PostgresSerialStore(DSN, schema="public", create=False))
+replay = PostgresReplayStore(DSN, schema="public", create=False)
 anchor = Rfc3161Anchor(
     "https://tsa.example/", [Path("/etc/zts/tsa-signing.pem").read_bytes()], "/var/lib/zts/receipts.jsonl",
     timeout=10.0, on_receipt=export_receipt)  # export_receipt(dict) writes outside the ledger writer's reach
@@ -245,13 +247,13 @@ the issuer, the status service, the TSA or the database. Record the date and res
 | 4 | Release under an expired, revoked or unknown key | `PROOF_INVALID` | `on_reject` reasons |
 | 5 | Put an older trust root back | The trust root is refused; `health()` lists `trust_root_grant_keys` | `health()` |
 | 6 | Block the TSA; keep releasing; then block longer | Deliveries continue unanchored, then `ANCHOR_BEHIND`; unblock and the hold lifts | `anchor_failures`, `anchor_backlog` |
-| 7 | Stop the replay database | Every release denied `REPLAY_STORE_ERROR`; recovers when it returns | `availability_failures` |
+| 7 | Stop the replay database | Every release denied: `REPLAY_STORE_ERROR`, and after about 30 seconds `TRUST_ROOT_UNAVAILABLE` if the trust-root serial is in the same database (`PROOF_INVALID` without an identity check); recovers when it returns | `availability_failures` |
 | 8 | In a test copy, drop a replay constraint | Releases denied; `health()` lists `replay_store_live` | `health()` |
 | 9 | Make the status service answer slowly | Denied within the `timeout`, not after | `availability_failures` |
 | 10 | Make the identity hook return false | `IDENTITY_NOT_AUTHENTICATED` | `security_denials`; ERROR log |
 | 11 | Kill the process mid-delivery (SIGKILL); restart | The ledger opens and verifies. The release has `ATTEMPT` and `RELEASING` entries and **no final entry**: nothing records `delivery_unknown`, because no process was alive to. Find it with the helper below, ask the receiver whether it holds the artifact, and do not retry the same grant (it is spent: `GRANT_REPLAYED`). Issue a new grant under a new release id | The helper; `tests/test_crash_recovery.py` does this for real |
 | 12 | Restore an old ledger and its receipts together | Detected only if your off-box receipts are newer | Compare with the custody copy |
-| 13 | Fail the receipt export destination | `receipt_export_live` in `health()`; release still delivers | `health()` |
+| 13 | Fail the receipt export destination | `receipt_export_live` and `receipt_export_gap` in `health()`; release still delivers; the gap stays until `resend` | `health()` |
 | 14 | Try section 8's checks as the application user | Every one fails | Your own evidence |
 
 Fill in [ACCEPTANCE_RECORD.md](ACCEPTANCE_RECORD.md) as you go: it has a section per test below, with places for what you saw, what you measured and who signed off.
@@ -305,12 +307,16 @@ def unfinished_releases(ledger):
             state[release_id] = "delivering"
         elif entry.status in ("RELEASED", "UNCONFIRMED", "HELD"):
             state[release_id] = "done"  # any final entry closes the current attempt
+        elif entry.status == "RECONCILED":  # a person asked the receiver and wrote down the answer
+            state[release_id] = "done"
+            lost.discard(release_id)
     return sorted(lost | {r for r, s in state.items() if s == "delivering"})
 ```
 
 For each id it returns, ask the receiving system whether it holds the artifact (the release id and the artifact's
-SHA-256 are what you have). Reconcile by writing a new ledger entry that names the release id; never edit an
-existing one. This was verified with a real process killed by SIGKILL during delivery, against a real PostgreSQL, TSA
+SHA-256 are what you have). Reconcile by writing a new ledger entry that names the release id, which the helper then recognises:
+`ledger.log("TAP", "RECONCILED", "receiver holds it", release_id="...")`. Never edit an existing entry. Run both as the
+service's own account: the ledger refuses to open for anyone else, root included. This was verified with a real process killed by SIGKILL during delivery, against a real PostgreSQL, TSA
 and status service: the chain verified, the grant was spent, a retry with it was denied, and a new release delivered.
 
 ## 10. Monitoring and incidents

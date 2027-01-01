@@ -87,8 +87,9 @@ WHITESPACE: Final = re.compile(r"\s{2,}")
 _INLINE_SPACE = r"[^\S\n\r\v\f\x1c\x1d\x1e\x85  \u1680]"
 
 #: Orphaned punctuation left behind by substitution (" ," / " ."). Only spaces or tabs are closed up:
-#: a mark is never pulled back across a line break, which would delete the break (P15).
-ORPHAN_PUNCT: Final = re.compile(_INLINE_SPACE + r"+([,.;:!?])")
+#: a mark is never pulled back across a line break, which would delete the break (P15). Only the start of a
+#: run of spaces is tried: trying every space in it takes time that grows with the square of its length.
+ORPHAN_PUNCT: Final = re.compile(r"(?<!" + _INLINE_SPACE + r")" + _INLINE_SPACE + r"+([,.;:!?])")
 
 #: A comma, semicolon or colon stranded right after other punctuation on the same line (". ," / ": ,"),
 #: where a removed phrase used to stand. The stranded mark is dropped (P15).

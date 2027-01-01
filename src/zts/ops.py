@@ -19,6 +19,7 @@ import threading
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC
+from importlib.util import find_spec
 from typing import Any
 
 PASS = "PASS"  # nosec B105
@@ -44,8 +45,8 @@ AVAILABILITY_REASONS = frozenset({
     "AUTHORITY_REVALIDATION_ERROR", "DELIVERY_UNCONFIRMED", "RELEASE_ACTION_FAILED",
     # The status source answered, but not with a usable current answer. Treated as the source failing.
     "AUTHORITY_STATUS_INVALID", "AUTHORITY_STATUS_STALE", "AUTHORITY_STATUS_UNKNOWN",
-    "ENFORCER_ERROR", "ENFORCER_INCOMPATIBLE", "CNS_CONTRACT_INCOMPATIBLE", "ANCHOR_BEHIND",
-    "STATUS_RECHECK_FAILED",
+    "ENFORCER_ERROR", "RELEASE_INTERRUPTED", "ENFORCER_INCOMPATIBLE", "CNS_CONTRACT_INCOMPATIBLE", "ANCHOR_BEHIND",
+    "STATUS_RECHECK_FAILED", "TRUST_ROOT_UNAVAILABLE",
 })
 #: Expected outcomes and caller-side mistakes. They are counted, never alerted on by default.
 EXPECTED_REASONS = frozenset({
@@ -65,6 +66,12 @@ class ReleaseMetrics:
         self._total = 0
         self._observer_errors = 0
         self._anchor_failures = 0
+        self._audit_write_failures = 0
+
+    def audit_write_failed(self) -> None:
+        """The final entry of a release could not be written. The attempt itself is in the ledger."""
+        with self._lock:
+            self._audit_write_failures += 1
 
     def observer_failed(self) -> None:
         with self._lock:
@@ -103,6 +110,7 @@ class ReleaseMetrics:
                 "audit_incomplete": self._outcomes.get("delivered_audit_incomplete", 0),
                 "observer_errors": self._observer_errors,
                 "anchor_failures": self._anchor_failures,
+                "audit_write_failures": self._audit_write_failures,
             }
 
 
@@ -199,8 +207,7 @@ def check_configuration(tower: Any) -> list[Check]:
     """Static checks: how the tower is configured. Safe to run at startup."""
     gate = tower.release_gate
     checks = [
-        _verdict(gate is not None, "enforcer_gate", "release goes through the Enforcer gate",
-                 "no Enforcer gate: nothing can be released through the production path"),
+        _probe_gate(gate),
         _verdict(tower.tap is None and bool(tower.require_enforcer), "no_legacy_release_path",
                  "no legacy capstone, and require_enforcer is on",
                  "a legacy capstone is present or require_enforcer is off"),
@@ -225,6 +232,23 @@ def check_configuration(tower: Any) -> list[Check]:
                         "who owns the trust root, how it is stored, rotated and distributed is an operator "
                         "decision that no code can verify"))
     return checks
+
+
+def _probe_gate(gate: Any) -> Check:
+    """PASS only for ZTS's own gate around Enforcer's own class. Anything else decides by rules nobody checked."""
+    name = "enforcer_gate"
+    from .release import EnforcerReleaseGate, _load_enforcer
+
+    if gate is None:
+        return Check(name, FAIL, "no Enforcer gate: nothing can be released through the production path")
+    if not isinstance(gate, EnforcerReleaseGate):
+        return Check(name, FAIL, f"{type(gate).__name__} is not ZTS's EnforcerReleaseGate")
+    try:
+        real = isinstance(gate.enforcer, _load_enforcer().Enforcer)
+    except Exception as exc:  # noqa: BLE001 - fails closed: it cannot be told apart, so it is not a pass
+        return Check(name, FAIL, f"Enforcer cannot be checked: {exc}")
+    return _verdict(real, name, "release goes through the Enforcer gate",
+                    f"the gate calls {type(gate.enforcer).__name__}, which is not enforcer.Enforcer")
 
 
 def _probe_anchor(ledger: Any) -> list[Check]:
@@ -395,6 +419,8 @@ def _probe_verifier(verifier: Any, described_id: Any = None) -> Check:
     from .trust import Ed25519GrantVerifier, TrustRootError
 
     if isinstance(verifier, Ed25519GrantVerifier):
+        if find_spec("cryptography") is None:
+            return Check(name, FAIL, "the cryptography package is not installed: every proof will be refused")
         try:
             usable = _usable_keys(verifier.trust, "grant")
         except TrustRootError as exc:
@@ -546,10 +572,10 @@ def _runtime_adapters(gate: Any) -> list[Check]:
 def check_runtime(tower: Any) -> list[Check]:
     """Live checks: is the thing working right now."""
     checks: list[Check] = []
-    ok, reason = tower.ledger.verify()
+    ok, reason = tower.ledger.verify_stored()
     checks.append(_verdict(ok, "ledger_chain", "the hash chain verifies", f"the chain does not verify: {reason}"))
     if tower.ledger.anchored:
-        ok, reason = tower.ledger.verify_anchored()
+        ok, reason = tower.ledger.verify_anchored(walk=not ok)
         checks.append(_verdict(ok, "ledger_anchor_match", "the chain matches the anchor", f"anchor check failed: {reason}"))
     gate = tower.release_gate
     if gate is not None:
@@ -581,6 +607,11 @@ def check_runtime(tower: Any) -> list[Check]:
         if getattr(anchor, "last_export_error", None) is not None:
             checks.append(Check("receipt_export_live", FAIL, "the last receipt could not be handed to the export "
                                                              f"hook ({anchor.last_export_error}); re-export with receipts()"))
+        missing = getattr(anchor, "unexported", ())
+        if missing:
+            checks.append(Check("receipt_export_gap", FAIL, f"{len(missing)} receipt(s) never reached the export "
+                                                            "destination, from entry "
+                                                            f"{missing[0]}: send them with resend()"))
     checks.append(_verdict(not tower.closing, "accepting_work", "accepting releases", "the tower is closed or closing"))
     return checks
 

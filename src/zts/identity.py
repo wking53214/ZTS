@@ -42,6 +42,7 @@ from .trust import (
     Rejected,
     TrustRoot,
     TrustRootError,
+    TrustRootUnavailableError,
     b64u_decode,
     lookup_key,
     read_header,
@@ -126,6 +127,20 @@ class Ed25519IdentityVerifier:
             self._notify("error")
         else:
             return True
+        return False
+
+    def outage(self, identity: Any) -> bool:
+        """Whether ``identity`` could not be checked because the trust root's serial store does not answer.
+
+        For reporting a refusal, never for changing one. False for an identity that is malformed: that is
+        refused without the trust root.
+        """
+        try:
+            self._verify(identity)
+        except TrustRootUnavailableError:
+            return True
+        except Exception:  # noqa: BLE001 - any other failure is not an outage
+            return False
         return False
 
     def _notify(self, reason: str) -> None:

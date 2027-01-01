@@ -67,7 +67,13 @@ transport is UNKNOWN. `sslmode=verify-ca` is UNKNOWN (it does not check the host
   from the environment; pass bytes in from your secret store.
 * The ledger key defaults to `~/.config/zts/ledger.key` (mode 600; a readable file is refused). A
   production deployment should set `ledger_key_file` explicitly.
-* Ledger and anchor files are created mode 600, and opening one writable by others is refused.
+* Ledger, anchor, receipt and `.torn` files are created mode 600, and opening one writable by others is refused.
+* A process forked after the ledger or the PostgreSQL stores were opened reopens them on first use, so preloading
+  servers are safe. Before 13.5.0 they were not.
+* Name the schema of the PostgreSQL tables (`schema="public"` on both stores, or one you created). Without it the database's `search_path`
+  decides, and two roles can end up with two tables, so one grant could be spent once in each.
+* `FileSerialStore` refuses a mark that others can write, and refuses to start over when only the mark is deleted. To
+  start over on purpose, delete the mark and its `.lock` file together.
 * Key rotation: **not supported for the ledger key.** Entries record a key id, but nothing rotates
   the key, and rotating it makes older payload fingerprints unmatchable (README, "Open items").
   The release signature key can be replaced by restarting with a new key; signatures made under
@@ -106,15 +112,23 @@ release (tested).
 | `replays_detected` rising | Someone is re-presenting a grant, or a client is retrying badly | Section 7, replay |
 | `security_denials` rising | Forged, mismatched, revoked, changed-artifact attempts | Treat as an attack until explained |
 | `availability_failures` rising | Enforcer, CNS, the grant provider, the status source or the ledger is failing | Section 7, outage |
+| `TRUST_ROOT_UNAVAILABLE` denials | The database that holds the trust-root serial does not answer. An outage, counted in `availability_failures`. Without an identity check the same outage reads `PROOF_INVALID`: look at `health()` for `trust_root_*` before treating that as an attack | Section 7, outage |
+| `audit_write_failures` > 0 | The last entry of a release could not be written; the attempt itself is in the ledger | Section 7, audit gap |
 | `delivery_unknown` > 0 | A delivery began and could not be confirmed | Section 7, unknown delivery. Never auto-retry |
 | `audit_incomplete` > 0 | A delivery happened without a durable final record | Section 7, audit gap |
 | `anchor_failures` > 0, or `health()` lists `anchor_service` | The timestamp authority could not stamp a head; tamper evidence is behind | Section 7, anchor |
 | `ANCHOR_BEHIND` denials, or `health()` lists `anchor_backlog` | Too many ledger entries, or entries that are too old, have no timestamp, so new releases are refused until the TSA stamps again | Section 7, anchor |
-| `health()` lists `receipt_export_live` | The receipt export hook failed; the receipt is on this host only | Re-export with `anchor.receipts()` |
+| `health()` lists `receipt_export_live` | The last receipt could not be exported. Clears by itself when a later one goes through | Look at the destination |
+| `health()` lists `receipt_export_gap` | Earlier receipts never reached the destination. Does not clear by itself, but is forgotten at a restart | `exporter.resend(anchor)` |
 | `health()` lists `trust_root_grant_keys`, `trust_root_status_keys` or `replay_store_live` | The trust root has no usable key or cannot be loaded (or was rolled back), or the replay table is unreachable or lost a constraint | Section 7 |
 | `unclassified_denials` > 0 | A denial code that is in no alert bucket, because someone added a code without deciding whether it is an alert | Classify it in `zts.ops` |
 | `on_reject` reasons `unknown_kid`, `revoked_key`, `bad_signature`, `unsupported_alg` | Someone presented a grant ZTS refuses; the reason says why | Treat `bad_signature` and `unsupported_alg` as attack signatures |
 | `health()["status"] != "ok"` | The ledger chain or its anchor no longer verifies, or a dependency cannot be imported | Section 7, ledger integrity |
+
+**What a probe costs.** `health()` reads the whole ledger file to compare it with what was verified, without holding
+releases up, and reads every receipt. Probe every 30 seconds or slower, and alert on free disk space separately: a full
+disk stops releases. Counters are per process. A status service that is down shows in `availability_failures`, not in
+`health()`. The example release service answers `{"status": true}` with all of this.
 
 ## 5. Normal operation and shutdown
 
@@ -153,7 +167,22 @@ means "the result was not returned", **not** "nothing happened". Read the ledger
   object-locked store can keep a copy. A failing hook never undoes a release; it shows as `receipt_export_live`
   in `health()`, and `anchor.receipts()` lists everything for a re-export. Whether the destination is out of the
   writer's reach is a deployment fact ZTS cannot check.
-* **Retention.** ZTS never prunes the ledger or its anchor; archive by copying, and do not truncate a live
+* **A full disk, when the receipts are on another volume.** A head is stamped before its entry is written, so the
+  receipts can hold one head the ledger never got. `health()` then lists `ledger_anchor_match` for good and the
+  example service does not start. Free the space, then follow "After an unclean stop" above.
+* **Growth and rotation.** ZTS keeps the ledger in memory, and start-up time and memory grow with it: about 10 seconds
+  and 900 MB at 50,000 releases. Start a new ledger before that hurts (EXECUTED in `tests/test_operations_faults.py`):
+  1. Stop the service and let it drain. Check `verify_anchored()` and note the ledger's `head` and length.
+  2. Move the ledger, its `.torn` file and the receipts together into an archive the service cannot write.
+  3. Point the receipt export at a new, empty destination: sequence numbers start again at 0, and the old
+     destination would refuse them as conflicts. Keep the old one.
+  4. Open the new ledger with the same key and write, as its first entry, where the old one ended:
+     `ledger.log("OPS", "CONTINUES", "previous ledger", head=old_head, entries=old_length)`. Then start the service.
+  Replay protection is not affected: spent grants are in the database.
+* **Upgrading and going back.** 13.3.0 and 13.5.0 read and write each other's ledger, receipts, serial mark and
+  database tables (EXECUTED, both directions). 13.5.0 refuses a ledger line that is not exactly as ZTS writes it, so
+  run `verify` on a copy first if anything else ever wrote to yours. Stop, back up, install, run `readiness()`, start.
+* **Retention.** ZTS never prunes the ledger or its anchor; archive as above, and do not truncate a live
   ledger. The PostgreSQL replay table can be pruned: `PostgresReplayStore.prune()` deletes only rows whose
   grant expired longer ago than a grace period, judged by the **database's** clock (a pruning host with a fast
   clock cannot delete a live grant), with a floor of 30 s on the grace period. Keep the database and release

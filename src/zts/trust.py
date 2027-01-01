@@ -70,6 +70,10 @@ class TrustRootError(RuntimeError):
     """The trust root is missing, unreadable, malformed or unsafe. Everything is refused."""
 
 
+class TrustRootUnavailableError(TrustRootError):
+    """The serial store did not answer, so the trust root could not be used. An outage, not an attack."""
+
+
 class Rejected(Exception):
     """Internal: carries a short reason code for the ``on_reject`` hook."""
 
@@ -117,7 +121,7 @@ def strict_json(raw: bytes) -> dict[str, Any]:
     try:
         value = json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=pairs,
                            parse_constant=no_constant)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):  # the last one: nested too deeply to parse
         raise Rejected("format") from None
     if not isinstance(value, dict):
         raise Rejected("format")
@@ -134,7 +138,10 @@ def parse_time(value: Any) -> datetime:
         raise Rejected("claims") from None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise Rejected("claims")
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:  # year 1 or 9999 with an offset that leaves the calendar
+        raise Rejected("claims") from None
 
 
 def key_id(raw_public_key: bytes) -> str:
@@ -193,7 +200,7 @@ class TrustRoot:
     @classmethod
     def _build(cls, doc: Any) -> TrustRoot:
         if not isinstance(doc, dict) or set(doc) not in ({"version", "keys"}, {"version", "keys", "serial"}) \
-                or doc["version"] != 1 or not isinstance(doc["keys"], list):
+                or doc["version"] is True or doc["version"] != 1 or not isinstance(doc["keys"], list):
             raise Rejected("document")
         serial = doc.get("serial")
         if "serial" in doc and (not isinstance(serial, int) or isinstance(serial, bool) or serial < 1):
@@ -235,8 +242,12 @@ class FileSerialStore:
     """A serial store in one local file (mode 600). Single host; use the PostgreSQL store for several.
 
     Anyone who can rewrite this file can lower the mark, so keep it where the trust-root file's
-    writers cannot reach, ideally owned by another user or on a different system. It is cross-process
-    safe on one host (``flock``), not across hosts.
+    writers cannot reach, ideally on a different system. It is cross-process safe on one host (``flock``),
+    not across hosts.
+
+    The mark must be a regular file, owned by this user or root and not writable by others. The lock file
+    beside it remembers that a mark was stored, so deleting the mark alone is refused rather than read as a
+    first use. To start over on purpose, delete both files.
     """
 
     def __init__(self, path: str | Path) -> None:
@@ -258,14 +269,23 @@ class FileSerialStore:
                     if serial == seen:
                         if digest != seen_digest:
                             raise TrustRootError(f"two different trust roots claim serial {serial}")
+                        self._remember()
                         return
+                elif os.fstat(self._lockfd).st_size:
+                    raise TrustRootError("the serial store's mark is gone: it was deleted, so a rollback cannot be ruled out")
                 self._write(serial, digest)
             finally:
                 fcntl.flock(self._lockfd, fcntl.LOCK_UN)
 
     def _read(self) -> tuple[int, str] | None:
         try:
-            raw = self.path.read_bytes()
+            fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)  # never waits on a pipe left at the path
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid not in (os.getuid(), 0) or info.st_mode & 0o022:
+                    raise TrustRootError("the serial store must be a regular file, owned by this user or root and not "
+                                         "writable by others")
+                raw = handle.read()
         except FileNotFoundError:
             return None
         except OSError as exc:
@@ -275,14 +295,15 @@ class FileSerialStore:
             if set(doc) != {"serial", "digest"} or not isinstance(doc["serial"], int) \
                     or isinstance(doc["serial"], bool) or doc["serial"] < 1 or not isinstance(doc["digest"], str):
                 raise ValueError
-        except (ValueError, TypeError, UnicodeDecodeError):
+        except (ValueError, TypeError, UnicodeDecodeError, RecursionError):
             raise TrustRootError("the serial store is damaged; refusing everything until it is repaired") from None
         return doc["serial"], doc["digest"]
 
     def _write(self, serial: int, digest: str) -> None:
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            tmp.unlink(missing_ok=True)  # left by a crash, or planted: never written through
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             try:
                 os.write(fd, json.dumps({"serial": serial, "digest": digest}, sort_keys=True).encode())
                 os.fsync(fd)
@@ -294,6 +315,16 @@ class FileSerialStore:
                 os.fsync(dirfd)
             finally:
                 os.close(dirfd)
+        except OSError as exc:
+            raise TrustRootError(f"the serial store cannot be written: {exc.strerror}") from None
+        self._remember()
+
+    def _remember(self) -> None:
+        """Note in the lock file that a mark exists, so a deleted mark is not mistaken for a first use."""
+        try:
+            if not os.fstat(self._lockfd).st_size:
+                os.write(self._lockfd, b"1")
+                os.fsync(self._lockfd)
         except OSError as exc:
             raise TrustRootError(f"the serial store cannot be written: {exc.strerror}") from None
 
@@ -424,7 +455,7 @@ class FileTrustRoot:
         except TrustRootError:
             raise
         except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
-            raise TrustRootError("the trust-root serial store did not answer") from None
+            raise TrustRootUnavailableError("the trust-root serial store did not answer") from None
         self._checked_at = time.monotonic()
 
     def current(self) -> TrustRoot:
@@ -626,6 +657,7 @@ __all__ = [
     "Rejected",
     "TrustRoot",
     "TrustRootError",
+    "TrustRootUnavailableError",
     "TrustedKey",
     "b64u_decode",
     "b64u_encode",

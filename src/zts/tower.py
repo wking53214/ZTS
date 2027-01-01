@@ -39,20 +39,28 @@ deployment cannot be misconfigured into a development mode.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import secrets
 import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 from .capstone import ArchitectsProtocol
 from .dashboard import TelemetryDashboard
 from .gates import Gate
 from .governor import KineticGovernor
 from .invisible import line_breaks, strip_invisible
-from .ledger import ValLedger, key_id_for, load_or_create_ledger_key, signature_block
+from .ledger import (
+    LedgerAnchorError,
+    ValLedger,
+    key_id_for,
+    load_or_create_ledger_key,
+    signature_block,
+)
+from .ledger_store import LedgerStoreError
 from .normalizer import StructureNormalizer, tidy
-from .provenance import ProvenanceRecord, check_record
 from .ops import (
     FAIL,
     ProductionConfigError,
@@ -65,6 +73,7 @@ from .ops import (
 )
 from .profiles import Profile
 from .profiles import get as get_profile
+from .provenance import ProvenanceRecord, check_record
 from .release import (
     NOT_ATTEMPTED_REASONS,
     EnforcerReleaseGate,
@@ -78,6 +87,9 @@ from .release import (
 )
 from .result import SieveResult, TowerResult, Verdict
 from .sieve import ZeroTrustSieve
+
+#: What ValLedger.log raises when an entry cannot be recorded.
+LEDGER_ERRORS = (LedgerStoreError, LedgerAnchorError)
 
 Generator = Callable[[str], Awaitable[str]]
 #: Receives the released text and its signature block. Runs only on a release.
@@ -254,9 +266,23 @@ class DeterministicIntegrityTower:
         claim holds. It is not accepted by `run()`: a generator's text is not known in advance,
         so a record fixed beforehand could not describe it.
         """
+        started = time.perf_counter_ns()
+        try:
+            return self._enforce(payload, signature, release, provenance, started)
+        except LEDGER_ERRORS:
+            self._count_ledger_failure(started)
+            raise
+
+    def _enforce(
+        self,
+        payload: str,
+        signature: str | None,
+        release: ReleaseRequest | None,
+        provenance: ProvenanceRecord | None,
+        started: int,
+    ) -> TowerResult:
         if self._closing:
             raise TowerClosedError("the tower is closed")
-        started = time.perf_counter_ns()
         held = self._hold_if_anchor_behind(started)
         if held is not None:
             return held
@@ -298,9 +324,23 @@ class DeterministicIntegrityTower:
         prior instruction on every attempt, which grew the context on each pass
         and made later attempts more expensive than earlier ones for no gain.
         """
+        started = time.perf_counter_ns()
+        try:
+            return await self._run(prompt, generator, signature, release, started)
+        except LEDGER_ERRORS:
+            self._count_ledger_failure(started)
+            raise
+
+    async def _run(
+        self,
+        prompt: str,
+        generator: Generator,
+        signature: str | None,
+        release: ReleaseRequest | None,
+        started: int,
+    ) -> TowerResult:
         if self._closing:
             raise TowerClosedError("the tower is closed")
-        started = time.perf_counter_ns()
         # Off the event loop: when the anchor is behind this may wait for the TSA (bounded by its timeout).
         held = await asyncio.to_thread(self._hold_if_anchor_behind, started)
         if held is not None:
@@ -506,8 +546,6 @@ class DeterministicIntegrityTower:
             outcome = self._decide(
                 result, signature, attempts, budget, started, release, cancelled, provenance_hold
             )
-            if self.dashboard is not None:
-                self.dashboard.record(outcome)
             self._observe(outcome)
             return outcome
         finally:
@@ -517,6 +555,11 @@ class DeterministicIntegrityTower:
 
     def _observe(self, outcome: TowerResult) -> None:
         """Count and log the decision. A failure here must never alter or hide it."""
+        if self.dashboard is not None:
+            try:
+                self.dashboard.record(outcome)
+            except Exception:  # noqa: BLE001 - the decision stands; the failure is counted
+                self.metrics.observer_failed()
         try:
             self.metrics.record(outcome.release_outcome, outcome.reason_code)
             policy = self.release_gate.policy_version if self.release_gate is not None else ""
@@ -574,6 +617,17 @@ class DeterministicIntegrityTower:
     def inflight(self) -> int:
         return self._inflight
 
+    def _count_ledger_failure(self, started: int) -> None:
+        """Count and log a release that ended because the ledger took no entry. The caller raises the error on.
+
+        Nothing was delivered. Without this the metrics and the event log said nothing had happened, and the
+        alert for a failing ledger never fired.
+        """
+        if self.release_gate is not None:
+            empty = SieveResult(payload_in="", payload_out="", profile=self.profile.name, verdict=Verdict.BREACH)
+            self._observe(self._held(empty, 0.0, 0, started, outcome=ReleaseState.NOT_ATTEMPTED,
+                                     reason=ReleaseReason.LEDGER_UNAVAILABLE))
+
     def _hold_if_anchor_behind(self, started: int) -> TowerResult | None:
         """Admission check, made before the tower writes anything.
 
@@ -602,6 +656,7 @@ class DeterministicIntegrityTower:
         reason: str = "",
         release_id: str = "",
         authorization: dict[str, object] | None = None,
+        audit_durable: bool = False,
     ) -> TowerResult:
         """A result that carries no output. The only way the tower withholds."""
         return TowerResult(
@@ -615,6 +670,7 @@ class DeterministicIntegrityTower:
             reason_code=reason,
             release_id=release_id,
             authorization=authorization or {},
+            audit_durable=audit_durable,
         )
 
     def _decide(
@@ -794,8 +850,14 @@ class DeterministicIntegrityTower:
                 self.release_sink(snapshot, block)
             return block
 
+        extra: dict[str, Any] = {}
+        if "on_stop" in inspect.signature(self.release_gate.release).parameters:  # a gate of one's own may lack it
+            # Told to stop mid-release: record what is known, then let the exception continue.
+            extra["on_stop"] = lambda so_far: self._observe(
+                self._conclude(result, payload, so_far, attempts, budget, started)
+            )
         outcome = self.release_gate.release(
-            release, payload, profile=self.profile.name, action=deliver, cancelled=cancelled
+            release, payload, profile=self.profile.name, action=deliver, cancelled=cancelled, **extra
         )
         return self._conclude(result, payload, outcome, attempts, budget, started)
 
@@ -812,6 +874,7 @@ class DeterministicIntegrityTower:
         # received. It is used for the output and the ledger so nothing that
         # touches `result` after delivery can change what is reported released.
         verified = False
+        stopped: BaseException | None = None
         reason = outcome.reason_code
         if outcome.released and self.delivery_confirmer is not None:
             # Ask the receiving side. The callback returning is not evidence it arrived.
@@ -825,8 +888,10 @@ class DeterministicIntegrityTower:
                     )
                     is True
                 )
-            except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
+            except BaseException as exc:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
                 verified = False
+                if not isinstance(exc, Exception):  # told to stop: recorded below, then passed on
+                    stopped = exc
             if not verified:
                 reason = ReleaseReason.DELIVERY_UNCONFIRMED
 
@@ -848,7 +913,9 @@ class DeterministicIntegrityTower:
             self.ledger.log("TAP", status, reason, payload, **evidence)
         except Exception:  # noqa: BLE001 - fails closed (reviewed 2026-12-01)
             recorded = False
+            self.metrics.audit_write_failed()
         durable = recorded and self.ledger.durable
+        evidence["ledger_durable"] = durable
         anchored = False
         if recorded and self.ledger.anchored:
             # The delivery has happened; a failing anchor cannot undo it, so it is reported, not raised.
@@ -867,7 +934,7 @@ class DeterministicIntegrityTower:
                 label = ReleaseState.NOT_ATTEMPTED
             else:
                 label = ReleaseState.DENIED
-            return self._held(
+            held = self._held(
                 result,
                 budget,
                 attempts,
@@ -876,7 +943,12 @@ class DeterministicIntegrityTower:
                 reason=reason,
                 release_id=outcome.release_id,
                 authorization=evidence,
+                audit_durable=durable,
             )
+            if stopped is not None:
+                self._observe(held)
+                raise stopped
+            return held
 
         if not durable:
             label = ReleaseState.DELIVERED_AUDIT_INCOMPLETE

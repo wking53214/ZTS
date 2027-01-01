@@ -28,6 +28,11 @@ from urllib.parse import urlsplit
 class HttpFailure(Exception):
     """The exchange did not produce a 200 with a body in time. The text is safe to show an operator."""
 
+    def __init__(self, text: str, status: int | None = None) -> None:
+        super().__init__(text)
+        #: The HTTP status that was answered, if it was not 200. None when there was no usable answer.
+        self.status = status
+
 
 def bounded_post(
     url: str,
@@ -46,18 +51,22 @@ def bounded_post(
         raise HttpFailure(f"the {service} URL must be {' or '.join(schemes)}")
     secure = parts.scheme == "https"
     if secure:
+        context = context or ssl.create_default_context()
         conn: http.client.HTTPConnection = http.client.HTTPSConnection(
-            parts.hostname, parts.port or 443, timeout=timeout, context=context or ssl.create_default_context())
+            parts.hostname, parts.port or 443, timeout=timeout, context=context)
     else:
         conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=timeout)
 
     expired, finished = threading.Event(), threading.Event()
+    # The socket itself, not ``conn.sock``: http.client has no usable one during the TLS handshake, and forgets
+    # it while the body of a response that ends the connection is still being read.
+    live: list[socket.socket] = []
 
     def abort() -> None:
         expired.set()
         if finished.is_set():
             return
-        sock = conn.sock
+        sock = live[-1] if live else None
         if sock is None:
             # Still connecting: there is nothing to close yet. Look again shortly, so a connect that
             # completes after the deadline is cut at once instead of being allowed to run on.
@@ -76,13 +85,26 @@ def bounded_post(
     watchdog.start()
     response: http.client.HTTPResponse | None = None
     try:
-        conn.request("POST", parts.path or "/", body=body, headers=headers)
+        sock = socket.create_connection((conn.host, conn.port), timeout)
+        live.append(sock)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        if context is not None and secure:
+            # In two steps, so the watchdog can already reach the socket while the handshake runs.
+            sock = context.wrap_socket(sock, server_hostname=conn.host, do_handshake_on_connect=False)
+            live.append(sock)
+            if expired.is_set():  # the watchdog may have closed the one before
+                raise TimeoutError
+            sock.do_handshake()
+        conn.sock = sock
+        conn.request("POST", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body, headers=headers)
         response = conn.getresponse()
         if response.status != 200:  # includes every 3xx: a redirect is never followed
-            raise HttpFailure(f"the {service} answered {response.status}")
+            raise HttpFailure(f"the {service} answered {response.status}", response.status)
         data = response.read(max_bytes + 1)
         if expired.is_set():  # the watchdog closed the socket: what was read is a fragment, not an answer
             raise HttpFailure(f"the {service} did not answer within {timeout:g}s")
+        if len(data) <= max_bytes and response.length:  # fewer bytes came than the server said it would send
+            raise HttpFailure(f"the {response_noun} was cut short")
     except HttpFailure:
         raise
     except (OSError, http.client.HTTPException) as exc:
@@ -98,6 +120,8 @@ def bounded_post(
             except OSError:
                 pass  # the watchdog may already have closed the socket under it
         conn.close()
+        for opened in live:
+            opened.close()
     if len(data) > max_bytes:
         raise HttpFailure(f"the {response_noun} is too large")
     return data

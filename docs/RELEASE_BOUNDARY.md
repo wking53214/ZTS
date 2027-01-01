@@ -171,7 +171,7 @@ to a durable store. Without a confirmer the best state is `delivered_unverified`
 in-memory ledger, or when the last write failed, it is `delivered_audit_incomplete`. A
 confirmer that says no, raises, or does not answer within `confirm_timeout` makes the state
 `delivery_unknown` and withholds the output, even though the callback ran. `grant_state` in the
-evidence is `unspent`, `spent`, or `unknown` (after an Enforcer timeout or a replay-store error,
+evidence is `unspent`, `spent`, or `unknown` (after an Enforcer timeout, an interrupt, a replay-store error or a call that gave no decision,
 when the grant may or may not have been consumed; treat it as spent).
 
 `reason_code` is Enforcer's code (`PROOF_MISSING`, `PROOF_INVALID`,
@@ -183,7 +183,9 @@ when the grant may or may not have been consumed; treat it as spent).
 `RELEASE_REQUEST_MISSING`, `PROOF_PROVIDER_ERROR`, `ARTIFACT_CHANGED`,
 `LEDGER_UNAVAILABLE`, `RELEASE_ACTION_FAILED`, `RELEASE_NOT_CONFIGURED`,
 `SIEVE_BREACH`, `PROVENANCE_FAILED`, `DELIVERY_UNCONFIRMED`, `RELEASE_CANCELLED`, `SHUTTING_DOWN`, `ENFORCER_TIMEOUT`,
-`PROOF_PROVIDER_TIMEOUT`, `POLICY_CHANGED`, `PRODUCTION_INVARIANT_VIOLATED`).
+`PROOF_PROVIDER_TIMEOUT`, `POLICY_CHANGED`, `PRODUCTION_INVARIANT_VIOLATED`,
+`RELEASE_INTERRUPTED`, `TRUST_ROOT_UNAVAILABLE`, `IDENTITY_NOT_AUTHENTICATED`, `ANCHOR_BEHIND`,
+`GRANT_REVOKED_BEFORE_DELIVERY`, `STATUS_RECHECK_FAILED`).
 
 `TowerResult.authorization` is evidence of a decision (digests, ids, codes,
 times). It is never a credential, and nothing may treat it as permission.
@@ -261,8 +263,9 @@ What is and is not true about it:
   an unwritable audit trail stops the release before anything is spent.
 * **Anchor.** A `LedgerAnchor` receives each head; `verify_anchored()` detects truncation, rollback and tail
   replacement against every head it holds, so writing on after a truncation does not clear the failure. Two real anchors ship. `Rfc3161Anchor` stamps heads with a timestamp authority
-  whose signing certificate you pin, re-verifies every token on every read, stamps lazily so a slow TSA never
-  stalls a ledger write, and is flushed at the end of each release; if the TSA is down the delivery stands,
+  whose signing certificate you pin, re-verifies every token on every read, stamps in batches
+  (the write that stamps, and every process sharing the ledger, waits up to the TSA timeout), and is flushed at the
+  end of each release; if the TSA is down the delivery stands,
   `audit_anchored` is False, `anchor_failures` counts it and `health()` turns degraded. `FileLedgerAnchor`
   writes heads to a second file. Neither is independent by itself: a TSA proves a head existed but does not
   remember your ledger, so an attacker who rewrites both the ledger and the receipts file can restore an older
@@ -372,6 +375,15 @@ The decisions behind these, and what was chosen, are in [PRODUCTION_READINESS.md
     changed; release controls are read-only after construction.
 11. **The test issuer, status service, TSA and receiver are fixtures.** They prove the code against
     independent implementations, and nothing about a real issuer, authority or TSA.
+12. **The sink is not told what was authorized.** It receives the text and a signature, not the scope, subject,
+    operation or release id. Run one tower and one sink per scope: a sink that serves several cannot tell which one
+    a release was authorized for.
+13. **Expiry is checked once,** before the grant is spent. A grant that expires during the replay-store call is still
+    delivered. The gate's `timeout` bounds the window.
+14. **A second cancel stops the wait, not the delivery.** `run()` waits for a delivery under way when it is cancelled
+    once. Cancelled again, it returns at once and the delivery still finishes and is recorded.
+15. **A kill between spending a grant and the next ledger entry leaves only `ATTEMPT`.** The ledger then cannot show
+    that the grant was spent; the replay store can.
 
 ## Tests
 

@@ -32,6 +32,10 @@ class ReceiptExportError(RuntimeError):
     """The destination did not accept the receipt. The text is safe to show an operator."""
 
 
+class ReceiptConflictError(ReceiptExportError):
+    """The destination already holds a different receipt for that sequence (HTTP 409)."""
+
+
 class HttpsReceiptExporter:
     """A callable for ``on_receipt``: POST each receipt as JSON to an https URL and require a 200."""
 
@@ -54,21 +58,34 @@ class HttpsReceiptExporter:
             bounded_post(self._url, body, self._timeout, self._context, schemes=("https",), headers=self._headers,
                          service="receipt destination", response_noun="response", max_bytes=MAX_RESPONSE_BYTES)
         except HttpFailure as exc:
-            raise ReceiptExportError(str(exc)) from None
+            kind = ReceiptConflictError if exc.status == 409 else ReceiptExportError
+            raise kind(str(exc)) from None
         self.sent += 1
 
     def resend(self, anchor: Any, *, after_sequence: int = -1) -> int:
         """Send every stored receipt with a sequence above ``after_sequence``, oldest first. Returns how many.
 
         Stops at the first failure and raises, so the destination never holds a gap followed by newer receipts.
+        The one exception is a conflict (409: the destination holds a different receipt for that sequence).
+        Sending it again cannot help, so the newer receipts still go out, and the conflicts are raised at the
+        end. A conflict is either an interrupted write that was stamped again or tampering: look at each.
         Use it after an outage (``receipt_export_live`` failing), with the newest sequence the destination holds.
         """
         sent = 0
+        conflicts: list[int] = []
         for receipt in anchor.receipts():
             if receipt["sequence"] > after_sequence:
-                self(receipt)
-                sent += 1
+                try:
+                    self(receipt)
+                    sent += 1
+                    if hasattr(anchor, "exported"):
+                        anchor.exported(receipt["sequence"])
+                except ReceiptConflictError:
+                    conflicts.append(receipt["sequence"])
+        if conflicts:
+            raise ReceiptConflictError(f"{sent} receipts were sent; the destination holds a different one for "
+                                       f"sequence {', '.join(map(str, conflicts[:10]))}")
         return sent
 
 
-__all__ = ["DEFAULT_TIMEOUT", "HttpsReceiptExporter", "ReceiptExportError"]
+__all__ = ["DEFAULT_TIMEOUT", "HttpsReceiptExporter", "ReceiptConflictError", "ReceiptExportError"]

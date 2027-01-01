@@ -193,6 +193,8 @@ def classify(
             risk = RiskClass.WARNING
         elif cls is EvidenceClass.NOT_EVALUABLE:
             risk = RiskClass.INDETERMINATE
+        elif a.notes:
+            risk = RiskClass.INFORMATIONAL
         else:
             continue
         items.append(RiskItem(f"evidence:{a.claim.claim_id}", risk, "inferred", a.claim.text[:80],

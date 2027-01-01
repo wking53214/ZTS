@@ -5,8 +5,8 @@ review request and checks each decision the integrating system reports:
 
   * No implicit approval. A request starts PENDING and becomes CLEARED only when a
     decision naming a reviewer arrives. Silence, expiry and cancellation never clear.
-  * Nothing is released while a request is pending, and CLEARED is not a release
-    either: it only means the review hold is lifted. Release still needs an Enforcer
+  * The caller must hold the artifact while a request is pending: the tower does not
+    read this queue. CLEARED is not a release either: it only means the review hold is lifted. Release still needs an Enforcer
     grant at G7.
   * Each decision is bound to the exact artifact (its SHA-256). A decision for other
     bytes is refused.
@@ -28,7 +28,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 
@@ -102,7 +102,7 @@ class EscalationQueue:
             req = ReviewRequest(request_id, artifact_sha256, tuple(reasons), now, now + ttl_s)
             req.history.append((now, "opened"))
             self._requests[request_id] = req
-            return req
+            return replace(req, history=list(req.history))
 
     def _expire(self, req: ReviewRequest, now: float) -> None:
         if req.state is ReviewState.PENDING and now >= req.expires_at:

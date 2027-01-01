@@ -20,8 +20,9 @@ What this does NOT give you, so nothing downstream claims more:
   * Rollback protection by itself. A TSA proves a head existed; it does not remember your
     ledger. The receipts file is local. An attacker who can rewrite both the ledger and the
     receipts can restore an older consistent pair. Copy receipts somewhere the writer cannot
-    reach (an auditor, a WORM store). Whoever holds the latest token can prove how far the
-    ledger had got.
+    reach (an auditor, a WORM store). A token held there
+    shows that someone submitted that head by that time; anyone can ask a TSA to stamp any
+    hash, so a token alone does not show who, or that the entries are true.
   * Interoperability with any particular public TSA. It was tested against OpenSSL's
     independent RFC 3161 implementation, not against a public service.
   * Timeliness. To keep a release from waiting on the network for every ledger entry,
@@ -40,6 +41,7 @@ Needs ``pip install 'zts[tsa] @ git+https://github.com/wking53214/ZTS.git@main'`
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import secrets
@@ -55,10 +57,9 @@ from ._http import HttpFailure, bounded_post
 from .ledger_store import (
     LedgerCorruptionError,
     LedgerStoreError,
-    _Locked,
-    _open,
+    _LockedFile,
     _read_from,
-    _write_all,
+    canonical_line,
 )
 
 HEAD_DOMAIN = b"zts-ledger-head-v1\x00"
@@ -251,7 +252,7 @@ def http_post(url: str, body: bytes, timeout: float, context: ssl.SSLContext | N
         raise TimestampError(str(exc)) from None
 
 
-class Rfc3161Anchor:
+class Rfc3161Anchor(_LockedFile):
     """A ``LedgerAnchor`` that stamps ledger heads with a TSA and keeps the tokens as receipts."""
 
     durable = True
@@ -286,8 +287,7 @@ class Rfc3161Anchor:
             raise TypeError("on_receipt must be callable")
         self._url = tsa_url
         self._pinned = load_pinned(tsa_certificates)
-        self._path = Path(receipts_path)
-        self._fd = _open(self._path)
+        super().__init__(Path(receipts_path))
         self._timeout, self._min_interval = float(timeout), float(min_interval)
         self._transport = transport or (lambda url, body, t: http_post(url, body, t, ssl_context))
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -304,6 +304,7 @@ class Rfc3161Anchor:
         self._on_receipt = on_receipt
         self.export_failures = 0
         self.last_export_error: str | None = None
+        self._unexported: set[int] = set()
         self._last_attempt = float("-inf")
         self._pending_since: float | None = None  # when the oldest unstamped entry was first seen
         try:
@@ -390,11 +391,39 @@ class Rfc3161Anchor:
                 return None
             if self._pending_since is None:  # found at startup or after a gap: count from now, never from never
                 self._pending_since = time.monotonic()
-            if self._max_entries is not None and waiting > self._max_entries:
-                return "entries"
-            if self._max_age is not None and time.monotonic() - self._pending_since > self._max_age:
-                return "age"
-            return None
+            return self._too_far(waiting)
+
+    def _too_far(self, waiting: int) -> str | None:
+        if self._max_entries is not None and waiting > self._max_entries:
+            return "entries"
+        if (self._max_age is not None and self._pending_since is not None
+                and time.monotonic() - self._pending_since > self._max_age):
+            return "age"
+        return None
+
+    def count_other_stamps(self, entry_at: Callable[[int], Any]) -> bool:
+        """Count what other processes on this ledger stamped. True if that covers more than was known.
+
+        ``entry_at`` gives the ledger's entry at a sequence, or None. A receipt counts only if it is for
+        exactly that entry and its token verifies: a line anyone could write into the file covers nothing.
+        """
+        try:
+            receipts = [r for r in self._read() if r["sequence"] > self._stamped_seq]
+            for receipt in sorted(receipts, key=lambda r: r["sequence"], reverse=True):
+                if getattr(entry_at(receipt["sequence"]), "digest", None) != receipt["head"]:
+                    continue
+                with contextlib.suppress(LedgerCorruptionError):
+                    sequence, _, _ = self._verified(receipt)
+                    first = entry_at(sequence + 1)  # the oldest entry that is still not stamped
+                    now = self._clock().timestamp()
+                    waited = max(0.0, now - first.timestamp) if first is not None else 0.0
+                    with self._lock:
+                        self._stamped_seq = max(self._stamped_seq, sequence)
+                        self._pending_since = time.monotonic() - waited
+                    return True
+        except Exception:  # noqa: BLE001 - unreadable receipts cover nothing (verify_anchored reports them)
+            return False
+        return False
 
     def _forget_stamps_past(self, newest: int) -> None:
         """Stop counting stamps for entries the ledger does not have (its newest is ``newest``).
@@ -437,10 +466,27 @@ class Rfc3161Anchor:
             self._on_receipt(dict(receipt))
             with self._lock:
                 self.last_export_error = None
+                self._unexported.discard(receipt["sequence"])
         except Exception as exc:  # the receipt is already durable here; a failed copy is reported, never fatal  # noqa: BLE001
             with self._lock:
                 self.export_failures += 1
+                self._unexported.add(receipt["sequence"])
                 self.last_export_error = f"{type(exc).__name__}"
+
+    @property
+    def unexported(self) -> tuple[int, ...]:
+        """Sequences of the receipts this object failed to hand over and that were not sent since.
+
+        A later receipt that goes through does not clear them. Kept in memory: after a restart, compare
+        ``receipts()`` with what the destination holds.
+        """
+        with self._lock:
+            return tuple(sorted(self._unexported))
+
+    def exported(self, sequence: int) -> None:
+        """Note that the receipt for ``sequence`` has reached the destination after all."""
+        with self._lock:
+            self._unexported.discard(sequence)
 
     def latest(self) -> tuple[int, str] | None:
         """The newest receipt, re-verified against the pinned certificates. None if there are none."""
@@ -470,14 +516,8 @@ class Rfc3161Anchor:
         return {"kind": "rfc3161", "url": self._url, "pinned_certificates": len(self._pinned),
                 "min_interval": self._min_interval, "failures": self.failures,
                 "max_unanchored_entries": self._max_entries, "max_unanchored_age": self._max_age,
-                "exports_receipts": self._on_receipt is not None, "export_failures": self.export_failures}
-
-    def close(self) -> None:
-        if self._fd >= 0:
-            import os
-
-            os.close(self._fd)
-            self._fd = -1
+                "exports_receipts": self._on_receipt is not None, "export_failures": self.export_failures,
+                "unexported_receipts": len(self.unexported)}
 
     # ----------------------------------------------------------------- internals
 
@@ -502,29 +542,27 @@ class Rfc3161Anchor:
         receipt = {"gen_time": stamped.isoformat(), "head": head, "sequence": sequence,
                    "token": base64.b64encode(token_der).decode("ascii")}
         line = (json.dumps(receipt, sort_keys=True) + "\n").encode()
-        with _Locked(self._fd):
+        with self.exclusive():
             try:
-                import os
-
-                _write_all(self._fd, line)
-                os.fsync(self._fd)
+                cut, fragment = self._unfinished_line()
+                if fragment:
+                    self._cut(cut)
+                self._append_line(line)
             except OSError as exc:
                 raise TimestampError("the receipt could not be written durably") from exc
         return receipt
 
     def _read(self) -> list[dict[str, Any]]:
-        with _Locked(self._fd):
+        with self.exclusive():
             data = _read_from(self._fd, 0)
-        if data and not data.endswith(b"\n"):
-            data = data[: data.rfind(b"\n") + 1]  # an unfinished final line was never acknowledged
         out = []
-        for line in data.splitlines():
+        for line in data.split(b"\n")[:-1]:  # an unfinished final line was never acknowledged
             try:
-                rec = json.loads(line)
+                rec = canonical_line(line)
                 if set(rec) != {"gen_time", "head", "sequence", "token"}:
                     raise ValueError
                 out.append(rec)
-            except ValueError:
+            except (ValueError, TypeError, RecursionError):
                 raise LedgerCorruptionError("the receipts file holds a line that does not parse") from None
         return out
 
@@ -534,6 +572,8 @@ class Rfc3161Anchor:
             stamped = verify_token(token, head_digest(rec["sequence"], rec["head"]), self._pinned)
         except (TimestampError, ValueError, TypeError, KeyError) as exc:
             raise LedgerCorruptionError(f"a receipt does not verify: {exc}") from None
+        if rec["gen_time"] != stamped.isoformat():
+            raise LedgerCorruptionError("a receipt does not verify: its time is not the one in its token")
         return rec["sequence"], rec["head"], stamped
 
 

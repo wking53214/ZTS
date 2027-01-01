@@ -133,8 +133,8 @@ G7 = GateSpec(
     cost=Cost.MANUAL,
     summary=(
         "Terminal capstone. Holds a passing payload in an unreleased state "
-        "until an out-of-band human handshake authorizes release. Cannot be "
-        "satisfied by anything inside the pipeline."
+        "until something outside the pipeline authorizes release: an Enforcer "
+        "grant in production, whose issuer may be a person or a service."
     ),
 )
 

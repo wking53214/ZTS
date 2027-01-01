@@ -1,0 +1,7 @@
+graft tests
+graft examples
+graft docs
+graft scripts
+graft .github
+include *.md
+global-exclude *.py[cod] __pycache__

@@ -156,8 +156,9 @@ outside semantic inspector, with one explicit state per run.
 `zts.evidence_quality` sorts claims by what backs them. `zts.disposition`
 turns everything found into risk classes and a PASS, HOLD, ESCALATE or
 REJECT disposition under a customer policy. `zts.escalation` keeps human
-review requests. A disposition and a cleared review can stop an artifact;
-neither can release one. See docs/INSPECTION.md.
+review requests. They advise the caller, and the tower does not read them:
+a REJECT or a pending review stops an artifact only when the caller acts on it. Neither
+can release one. See docs/INSPECTION.md.
 
 ## Fail-fast ordering
 
