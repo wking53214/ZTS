@@ -683,6 +683,7 @@ class ZeroTrustSieve:
         results: list[GateResult] = []
         breached_at: Gate | None = None
         all_findings: list[Finding] = []
+        read_by_g1: list[str] | None = None  # the texts G1 found nothing in
 
         for position, gate in enumerate(FAIL_FAST_ORDER):
             if breached_at is not None:
@@ -716,6 +717,8 @@ class ZeroTrustSieve:
                 findings = next((found for _, found in others if found), [])
             if self.mode == self.REPAIR:
                 readings = [text for text, _ in others]
+            if gate is Gate.G1 and not findings:
+                read_by_g1 = [out, *readings]
             gate_elapsed = time.perf_counter_ns() - gate_started
 
             # REJECT mode is validation: report what is wrong, change nothing.
@@ -766,6 +769,23 @@ class ZeroTrustSieve:
                 )
             )
             current = normalize_punctuation(current)
+
+        # G5 and the dash rule can change the text after G1 read it, and a cut can join the
+        # halves of an override. G1 has to have read what is delivered, so it reads it again.
+        delivered = [current, *readings]
+        if breached_at is None and read_by_g1 is not None and delivered != read_by_g1:
+            late = next((found for _, found in (gate_ab(text, ctx) for text in delivered) if found), [])
+            if late:
+                blocking = self.profile.blocks_on(Gate.G1)
+                first_read = next(r for r in results if r.gate is Gate.G1)
+                first_read.verdict = Verdict.BREACH if blocking else Verdict.ADVISORY
+                first_read.findings = late
+                for f in late:
+                    f.verdict = first_read.verdict
+                    f.detail += "; formed when a gate changed the text after G1 first read it"
+                all_findings.extend(late)
+                if blocking:
+                    breached_at = Gate.G1
 
         # Review flags: prompts only. Computed after the array and kept out of
         # the score. The one exception is leakage, which holds the payload.

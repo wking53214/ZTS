@@ -412,7 +412,9 @@ zts scrub --strict "..." || echo "breached" # exit 1 on breach, for CI
 
 G4 compares a payload with earlier attempts, and only `tower.run()` supplies them (the attempts of that one rewrite loop), or a caller who passes `history` to `ZeroTrustSieve.run`. On `enforce()`, `audit()`, `scrub()` and the CLI there is no history, so G4 cannot fire there: the same text checked twice is clean both times.
 
-Execution order is `G6 → G3 → G1 → G5 → G2 → G4`, sorted by cost. `G7` is the
+Execution order is `G6 → G3 → G1 → G5 → G2 → G4`, sorted by cost. If G5 or the dash
+rule changes the text after G1 read it, G1 reads the result again, so an override that a
+cut joins together is held (`tests/test_g1_reads_delivered_text.py`). `G7` is the
 capstone. The tower has no default release authority and holds everything until
 one is configured. Production uses the Enforcer gate; the legacy `AUTO`,
 `HANDSHAKE`, `CALLBACK` and `SEALED` capstones are explicit opt-ins. See
