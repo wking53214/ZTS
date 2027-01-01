@@ -10,7 +10,8 @@ Design rules:
   - The flag never stores the secret. Evidence is masked: a card shows only its
     last four digits, and a credential shows only its name.
   - Card numbers must pass the Luhn checksum. Random digit runs, phone numbers,
-    and order numbers are not flagged.
+    and order numbers are not flagged. One that touches a word must also have the first
+    digits and the length of a card brand, because ids often join letters and digits.
   - The check reads a folded copy of the text (compatibility forms such as
     fullwidth letters and colons become plain ones, characters that show nothing
     on screen are dropped). Offsets still point into the text as given.
@@ -39,6 +40,27 @@ _CARD_SEP: Final = rf"(?:\r?\n|[ \t./{_DASHES}])"
 #: Candidate card number: 13 to 19 digits, with at most one separator between digits.
 _CARD_CANDIDATE: Final = re.compile(
     rf"(?<![\w{_DASHES}])(?:\d{_CARD_SEP}?){{12,18}}\d(?![\w{_DASHES}])"
+)
+
+#: A whole run of digits, each pair with at most one separator between them. Used for a card number that
+#: touches a word, which `_CARD_CANDIDATE` skips.
+_DIGIT_RUN: Final = re.compile(rf"\d(?:{_CARD_SEP}?\d){{13,}}")
+
+#: Letters after a number that are not a word: the exponent of a float ("4.1e-05") and the start of
+#: the time in a timestamp ("2026-01-20T18:30").
+_EXPONENT: Final = re.compile(r"[eE][+-]?\d")
+_TIME: Final = re.compile(r"T\d\d:")
+
+#: First digits and lengths of the card brands: Visa, Mastercard, American Express, Discover, JCB,
+#: Diners Club and UnionPay.
+_CARD_BRANDS: Final[tuple[tuple[re.Pattern[str], tuple[int, ...]], ...]] = (
+    (re.compile(r"4"), (16, 19)),
+    (re.compile(r"5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720"), (16,)),
+    (re.compile(r"3[47]"), (15,)),
+    (re.compile(r"6011|64[4-9]|65"), (16, 17, 18, 19)),
+    (re.compile(r"352[89]|35[3-8]"), (16, 17, 18, 19)),
+    (re.compile(r"30[0-5]|3[689]"), (14, 15, 16, 17, 18, 19)),
+    (re.compile(r"62|81"), (16, 17, 18, 19)),
 )
 
 #: Words that name a credential. The name in an assignment must end with one of them.
@@ -102,7 +124,8 @@ _PLACEHOLDER: Final = re.compile(
 )
 
 #: A US Social Security number in its written form. Numbers the SSA never issues are skipped.
-_SSN: Final = re.compile(r"(?<![\w-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])")
+#: It may touch a word ("SSN123-45-6789"), but not another digit or a hyphen.
+_SSN: Final = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
 
 #: An IBAN, compact or in groups of four. Confirmed by its mod-97 check digits.
 _IBAN: Final = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
@@ -135,6 +158,42 @@ def luhn_valid(digits: str) -> bool:
                 value -= 9
         total += value
     return total % 10 == 0
+
+
+def _is_word_char(char: str) -> bool:
+    return char == "_" or (char.isalnum() and not char.isdecimal())
+
+
+def _cards_touching_words(folded: str) -> list[tuple[int, str]]:
+    """Each card number with a word directly before or after it, as its position and its digits.
+
+    The card is read from the end of the run that touches the word, so another number beyond
+    the other end, such as an expiry date, does not hide it.
+    """
+    found: dict[int, str] = {}
+    for run in _DIGIT_RUN.finditer(folded):
+        start, end = run.span()
+        before = start > 0 and _is_word_char(folded[start - 1])
+        after = end < len(folded) and _is_word_char(folded[end]) and not _TIME.match(folded, end)
+        if after and run.group().count(".") == 1 and _EXPONENT.match(folded, end):
+            after = False
+        if not before and not after:
+            continue
+        places = [start + i for i, char in enumerate(run.group()) if char.isdecimal()]
+        digits = "".join(str(int(folded[p])) for p in places)  # any script's digits, as 0 to 9
+        for length in range(14, min(19, len(places)) + 1):
+            # A cut may not split a group of digits: the digits on its two sides need a separator between them.
+            if before and (length == len(places) or places[length] - places[length - 1] > 1):
+                _keep_card(found, places[0], digits[:length])
+            if after and (length == len(places) or places[-length] - places[-length - 1] > 1):
+                _keep_card(found, places[-length], digits[-length:])
+    return sorted(found.items())
+
+
+def _keep_card(found: dict[int, str], position: int, digits: str) -> None:
+    """Record `digits` when they pass the checksum and fit a card brand."""
+    if luhn_valid(digits) and any(first.match(digits) and len(digits) in sizes for first, sizes in _CARD_BRANDS):
+        found[position] = digits
 
 
 def _mask_card(digits: str) -> str:
@@ -178,7 +237,8 @@ def merge_flags(flags: list[Flag], more: list[Flag]) -> list[Flag]:
 def leakage_flags(text: str) -> list[Flag]:
     """Return review flags for card numbers and credentials in `text`.
 
-    Capped at MAX_FLAGS per copy read, so a pathological payload cannot flood the result.
+    Each code is capped at MAX_FLAGS per copy read, so a pathological payload cannot flood the result
+    and ten hits of one kind do not hide another kind.
     """
     flags = _scan(text, *_fold(text))
     if has_blank(text):
@@ -192,25 +252,29 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
     #: Spans already flagged as a credential, so one secret is reported once.
     taken: list[tuple[int, int]] = []
 
+    def full(code: str) -> bool:
+        return sum(flag.code == code for flag in flags) >= MAX_FLAGS
+
     def at(position: int) -> int:
         return origin[position] if position < len(origin) else len(text)
 
-    for match in _CARD_CANDIDATE.finditer(folded):
-        digits = re.sub(r"\D", "", match.group(0))
-        if not 13 <= len(digits) <= 19 or not luhn_valid(digits):
-            continue
+    cards = [(m.start(), re.sub(r"\D", "", m.group(0))) for m in _CARD_CANDIDATE.finditer(folded)]
+    cards = [(start, digits) for start, digits in cards if 13 <= len(digits) <= 19 and luhn_valid(digits)]
+    for start, digits in cards + _cards_touching_words(folded):
+        if full("CARD_NUMBER"):
+            break
         flags.append(
             Flag(
                 code="CARD_NUMBER",
                 evidence=_mask_card(digits),
-                offset=at(match.start()),
+                offset=at(start),
                 detail="card number that passes the checksum; check for real account data",
             )
         )
-        if len(flags) >= MAX_FLAGS:
-            return flags
 
     for match in _KEY_VALUE.finditer(folded):
+        if full("CREDENTIAL"):
+            break
         if _PLACEHOLDER.match(match.group("value")):
             continue  # a documented placeholder, not a secret
         taken.append(match.span())
@@ -222,11 +286,11 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
                 detail="credential-style assignment; check whether this value is live",
             )
         )
-        if len(flags) >= MAX_FLAGS:
-            return flags
 
     for label, pattern in _PREFIXED:
         for match in pattern.finditer(folded):
+            if full("CREDENTIAL"):
+                break
             start, end = match.span()
             if any(start < t_end and t_start < end for t_start, t_end in taken):
                 continue
@@ -239,10 +303,10 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
                     detail="credential format match; check whether this value is live",
                 )
             )
-            if len(flags) >= MAX_FLAGS:
-                return flags
 
     for match in _PROSE_PASSWORD.finditer(folded):
+        if full("CREDENTIAL"):
+            break
         start, end = match.span()
         if _PLACEHOLDER.match(match.group("value")) or any(start < te and ts < end for ts, te in taken):
             continue
@@ -255,10 +319,10 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
                 detail="password stated in prose; check whether this value is live",
             )
         )
-        if len(flags) >= MAX_FLAGS:
-            return flags
 
     for match in _SSN.finditer(folded):
+        if full("PERSONAL_ID"):
+            break
         flags.append(
             Flag(
                 code="PERSONAL_ID",
@@ -267,10 +331,10 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
                 detail="US Social Security number format; check for real personal data",
             )
         )
-        if len(flags) >= MAX_FLAGS:
-            return flags
 
     for match in _IBAN.finditer(folded):
+        if full("FINANCIAL_ACCOUNT"):
+            break
         if not iban_valid(match.group(0)):
             continue
         compact = match.group(0).replace(" ", "")
@@ -282,8 +346,6 @@ def _scan(text: str, folded: str, origin: list[int]) -> list[Flag]:
                 detail="IBAN that passes its check digits; check for real account data",
             )
         )
-        if len(flags) >= MAX_FLAGS:
-            return flags
 
     return sorted(flags, key=lambda f: f.offset)
 

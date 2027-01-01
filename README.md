@@ -491,7 +491,10 @@ no-break spaces and characters that show nothing on screen do not hide a match.
 What it catches:
 
 - **Card numbers**: 13 to 19 digits that pass the Luhn checksum, written together or with one space,
-  tab, dot, slash, hyphen, any dash (en dash included) or line break between digits.
+  tab, dot, slash, hyphen, any dash (en dash included) or line break between digits. One typed directly
+  against a word ("Card4111...", "...1111on file") must also have the first digits and the length of a card
+  brand: Visa (16 or 19 digits), Mastercard, American Express, Discover, JCB, Diners Club or UnionPay. Letters
+  that are a float's exponent or the "T" of a timestamp do not count as a word.
 - **Credential assignments**: a name ending in `api_key`, `secret_key`, `access_key`, `secret`,
   `token`, `password`, `passwd` or `pwd`, with or without a prefix joined by `_` or `-`
   (`aws_secret_access_key`, `DB_PASSWORD`), quoted or not (a JSON key), then `:` or `=` and a value of
@@ -505,7 +508,7 @@ What it catches:
 - **Passwords in prose**: "the password (or passcode, passphrase) is ..." with a value of six or more
   characters.
 - **Personal ID** (`PERSONAL_ID`): a US Social Security number written `123-45-6789`, skipping numbers the
-  SSA never issues (000, 666, 900 to 999).
+  SSA never issues (000, 666, 900 to 999). It may touch a word ("SSN123-45-6789").
 - **Bank account** (`FINANCIAL_ACCOUNT`): an IBAN, compact or grouped, that passes its mod-97 check digits.
 - **Placeholders are not held**: a value such as `YOUR_API_KEY_HERE`, `<password>`, `${TOKEN}`, `xxxx` or one
   starting with `example`, `changeme` or `placeholder`. A value that only contains such a word is still held.
@@ -518,13 +521,20 @@ What it does not catch (a pattern check passes any secret in a form it does not 
   or a value shorter than eight characters.
 - A card number with two or more separators between digits, split by words, written in words, or
   shorter or longer than 13 to 19 digits. A card that fails the checksum is ignored on purpose.
+- A card number of another brand that touches a word, and a card number with a dash directly before or after
+  it ("Card-4111..."). A Social Security number with a hyphen directly before or after it.
+- A card number that stands apart from words but has another number right after or before it, such as an
+  expiry date, when the two together do not pass as one card number.
 - Other personal data: US account and routing numbers, national id numbers other than the US SSN, dates of
   birth, names, addresses, phone numbers, and personal data that is only sensitive in combination.
 - A password stated in a form other than "password is ..." ("the login is root with passphrase X").
 - Anything encoded (base64, hex, URL encoding) or spread across several payloads.
 
 It can also hold text that holds no secret: prose such as `the secret: everyone knew` has the shape of an
-assignment, and about one random 16-digit run in ten passes the checksum. A held payload goes to a person.
+assignment, and about one random 16-digit run in ten passes the checksum. When the run touches a word the brand
+rule lowers that to about one in forty ("ORD" and 16 random digits). A part number with the exact shape of a
+Social Security number is held, with or without a letter in front ("P123-45-6789"). A held payload goes to a
+person.
 
 ## Does the fail-fast ordering actually work
 
