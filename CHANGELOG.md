@@ -13,6 +13,12 @@
   coordinates in icon drawings.
 - Tests: `tests/test_touching_words.py`. No existing test was edited.
 
+### A release test no longer depends on machine speed
+
+- `test_a_timeout_that_fires_during_delivery_waits_for_the_delivery_instead_of_abandoning_it` failed once in CI on
+  2026-12-30: its 0.2 second gate timer ran out before delivery began. The timer now expires only once delivery has
+  begun. Test only; no product code changed.
+
 ### A generator that never answers now fails the run
 
 - `DeterministicIntegrityTower` takes `generator_timeout` (default 120 seconds, `None` for no limit). Before this,
