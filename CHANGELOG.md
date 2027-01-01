@@ -14,6 +14,10 @@
   numbers 23% and 11%, ten years 19% and 0%, five long decimals 41% and 0%, one 16-digit id 10% and 4%.
 - Tests: `tests/test_card_brands.py`. One test in `tests/test_touching_words.py` stated that the checksum alone
   decides for a number that stands alone. It was replaced, since that is no longer so.
+- **Fixed:** `run()` made its intake, gate and generator-timeout ledger writes on the event loop's own thread, so a slow
+  disk, or an anchor that calls a network service, froze every other task. They now run on a worker thread. A cancel
+  waits for a write that has started, and so does `close()`. Found as a timing failure in CI (runs 53082830510 and
+  53088145916). Tests: `tests/test_release_async.py`.
 
 ### 13.3.0: what stands beside a card or Social Security number no longer hides it (2026-12-31)
 
