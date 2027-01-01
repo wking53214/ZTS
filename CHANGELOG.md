@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 13.2.0: card and Social Security numbers that touch a word (2026-12-31)
+
+- **Behaviour change:** a card number or a US Social Security number typed directly against a word is now held
+  ("Card4111...", "SSN123-45-6789"). Before, a letter or underscore beside the number hid it.
+- A card number that touches a word must fit a known card brand as well as pass the checksum, so ids that join
+  letters and digits are rarely held. The rule for a number that stands apart from words is unchanged.
+- The cap of ten flags now applies to each kind of hit, so ten of one kind no longer hide another kind.
+- Measured on 26,602 text files (188 MB): 3,417 flagged, 3,390 before. All 27 new ones are false, 23 of them
+  coordinates in icon drawings.
+- Tests: `tests/test_touching_words.py`. No existing test was edited.
+
 ### A release test no longer depends on machine speed
 
 - `test_a_timeout_that_fires_during_delivery_waits_for_the_delivery_instead_of_abandoning_it` failed once in CI on

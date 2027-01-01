@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zts"
-version = "13.1.1"
+version = "13.2.0"
 description = "Zero Trust Stack: a deterministic linguistic filtration array (G1-G7)"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -59,7 +59,7 @@ from .tower import (
     TowerClosedError,
 )
 
-__version__ = "13.1.1"
+__version__ = "13.2.0"
 
 #: The version designation the stack carried in the archive.
 ARCHIVE_DESIGNATION = "GSA v13.0 Adamantium-Grade"
