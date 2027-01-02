@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from functools import lru_cache
 from typing import Final
 
 #: The separators Unicode defines as a line break and a paragraph break.
@@ -51,6 +52,7 @@ _SPACE_GAP: Final = "\u1680"
 _PLAIN: Final = re.compile(r"[\n\t -~]*")
 
 
+@lru_cache(maxsize=4096)  # asked several times about every character; the answer never changes
 def is_invisible(char: str) -> bool:
     """True for a character that takes no room on screen wherever it stands.
 
@@ -67,6 +69,8 @@ def visible(text: str) -> list[bool]:
     False for an invisible character and for an accent-style mark whose base is not a letter
     (a digit, symbol, punctuation, space or blank, or no base at all). Marks on letters stay.
     """
+    if not any(is_invisible(char) or unicodedata.category(char) in ("Mn", "Me") for char in set(text)):
+        return [True] * len(text)  # nothing here can be dropped, as in most text
     keep: list[bool] = []
     on_letter = False
     for char in text:
