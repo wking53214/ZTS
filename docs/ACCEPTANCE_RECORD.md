@@ -128,10 +128,10 @@ happened, and do not go live until it is fixed and the test is run again.
 ### 12. Restore an old ledger and its receipts together
 
 - **Do:** copy the ledger and receipts file aside, release a few more times, then put the old copies back.
-- **Expect:** detected **only if your off-box receipts (step 1) are newer** than the restored ones. Compare the highest
-  sequence in the off-box bucket with the restored host's newest receipt.
-- **Measure:** highest sequence off-box: ______  newest on the restored host: ______
-- **Evidence:** the two numbers; whatever alarm you set up.
+- **Expect:** detected **only if your off-box receipts (step 1) are newer** than the restored ones. Fetch
+  the off-box receipts, wait ten seconds, fetch the restored ledger, and run `zts compare-receipts` on the auditor's machine: `MISMATCH`, exit 1.
+- **Measure:** entries in the restored ledger: ______  first receipt that disagrees: ______
+- **Evidence:** the command's output; whatever alarm you set up.
 - **Saw:** 
 - Result: [ ] Pass  [ ] Fail   Initials: ____
 

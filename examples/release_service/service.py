@@ -30,10 +30,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import importlib
 import json
 import logging
 import os
+import random
 import signal
 import socket
 import stat
@@ -48,6 +50,8 @@ from typing import Any, Callable
 LOG = logging.getLogger("zts.release_service")
 
 MAX_REQUEST_BYTES = 256 * 1024
+STAMP_CHECK_SECONDS = 60.0
+LAST_STAMP_SECONDS = 10.0
 MAX_GRANT_BYTES = 8192
 REQUEST_FIELDS = frozenset({"release_id", "scope", "text", "grant", "identity"})
 IDENTITY_FIELDS = frozenset({"tenant_id", "subject_id", "roles", "trust_level", "authentication_method", "verified", "signature"})
@@ -279,6 +283,7 @@ class ReleaseService:
 
     def serve_forever(self) -> None:
         assert self._server is not None, "bind() first"
+        threading.Thread(target=self._stamp_while_quiet, daemon=True).start()
         while not self._stop.is_set():
             try:
                 conn, _ = self._server.accept()
@@ -295,6 +300,27 @@ class ReleaseService:
                 continue
             threading.Thread(target=self._serve_one, args=(conn,), daemon=True).start()
 
+    def _stamp_while_quiet(self) -> None:
+        """Have entries stamped that no release came after.
+
+        A held text writes entries and stamps nothing. On a quiet service they would wait for the next release: that
+        shows as ``anchor_backlog`` in the meantime, and as entries stamped late when the receipts are compared.
+        """
+        ledger = getattr(self._tower, "ledger", None)
+        # At uneven times, so that processes on one ledger that started together do not stamp the same entry at once.
+        while ledger is not None and not self._stop.wait(STAMP_CHECK_SECONDS * random.uniform(0.5, 1.5)):
+            ledger.anchor_behind()  # asks the authority only past the anchor's own limit; never raises
+
+    def _stamp_the_rest(self, seconds: float) -> None:
+        """Have the last entries stamped, if the authority answers in time: nobody may come back to them for days."""
+        def stamp() -> None:
+            with contextlib.suppress(Exception):  # counted by the anchor; stopping goes on
+                self._tower.ledger.flush_anchor()
+
+        worker = threading.Thread(target=stamp, daemon=True)
+        worker.start()
+        worker.join(max(0.0, min(seconds, LAST_STAMP_SECONDS)))
+
     def drain(self, timeout: float) -> bool:
         """After :meth:`stop`: let what was accepted finish and be answered, then close the tower.
 
@@ -305,6 +331,7 @@ class ReleaseService:
         for _ in range(self._slot_count):
             if not self._slots.acquire(timeout=max(0.0, end - time.monotonic())):
                 break
+        self._stamp_the_rest(end - time.monotonic())
         return self._tower.close(max(0.0, end - time.monotonic()))
 
     def stop(self) -> None:

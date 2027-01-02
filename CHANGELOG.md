@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 13.6.0: a ledger can be compared with the receipts kept off the host (2027-01-01)
+
+- New: `zts compare-receipts` and `zts.receipt_check.compare()`. Run away from the releasing host, they compare a copy of
+  the ledger with the receipts the off-box destination holds, and say MATCH, MISMATCH or NOT_PROVEN. This is what makes a rewrite or rollback of the ledger and its local receipts visible;
+  until now the comparison was by hand. It reads only, and needs the `tsa` extra.
+- The example release service has entries stamped that no release came after, such as those of a held text. On a quiet
+  service they waited for the next release, and `health()` listed `anchor_backlog`. It also stamps what is
+  left when it stops. Your own service needs both (docs/DEPLOYMENT.md, section 5).
+- Nothing in the release path, the ledger format or the receipts changed.
+
 ### 13.5.0: faults found by an assurance review are fixed (2027-01-01)
 
 The review, its evidence and what stays open are in `docs/ASSURANCE_*.md`. No public name was removed.

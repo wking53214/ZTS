@@ -4,6 +4,7 @@
     zts audit "text" --json       full findings as JSON
     zts gates                     print the gate array
     zts bench                     measure fail-fast on this machine
+    zts compare-receipts ...      compare a ledger with the receipts kept off the host
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from . import __version__
 from . import audit as audit_text
@@ -131,6 +133,55 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare_receipts(args: argparse.Namespace) -> int:
+    """Exit 0 for MATCH, 1 for MISMATCH, 2 for NOT_PROVEN or when the comparison could not be made."""
+    try:
+        from .receipt_check import MATCH, MISMATCH, compare
+
+        explained = dict(args.explained)
+        if len(explained) != len(args.explained):
+            raise ValueError("--explained names the same entry twice")
+        found = compare(args.ledger, args.receipts, [Path(c).read_bytes() for c in args.tsa_cert],
+                        max_delay=args.max_delay, max_uncovered=args.max_uncovered, explained=explained,
+                        explained_late=args.explained_late)
+        if args.json:
+            print(json.dumps(found.as_dict(), indent=2))
+        else:
+            print(found.verdict)
+            print(f"ledger:   {found.entries} entries")
+            print(f"receipts: {found.receipts}, of which {found.agreeing} agree and verify")
+            print(f"proven:   entries 0 to {found.proven_through} are as they were at {found.proven_at}"
+                  if found.proven_at else "proven:   nothing")
+            for line in found.problems:
+                print(f"PROBLEM   {_printable(line)}")
+            for line in found.notes:
+                print(f"note      {_printable(line)}")
+        sys.stdout.flush()
+    except Exception as exc:  # noqa: BLE001 - a crash would exit with 1, which means MISMATCH
+        print(f"zts: the comparison was not made: {type(exc).__name__}: {_printable(str(exc))}", file=sys.stderr)
+        return 2
+    return 0 if found.verdict == MATCH else 1 if found.verdict == MISMATCH else 2
+
+
+def _printable(text: str) -> str:
+    """The files compared may come from a host that was taken over: nothing in them may steer the terminal."""
+    return "".join(c if c.isascii() and c.isprintable() else ascii(c)[1:-1] for c in text)
+
+
+def _explained(value: str) -> tuple[int, str]:
+    sequence, _, head = value.partition(":")
+    if not (sequence.isascii() and sequence.isdigit()) or len(head) != 64:
+        raise argparse.ArgumentTypeError("give it as ENTRY:HEAD, with the receipt's full 64-character head")
+    return int(sequence), head.lower()
+
+
+def _explained_late(value: str) -> tuple[int, int]:
+    first, dash, last = value.partition("-")
+    if not all(part.isascii() and part.isdigit() for part in ([first, last] if dash else [first])):
+        raise argparse.ArgumentTypeError("give it as FIRST-LAST, as the problem lists them")
+    return int(first), int(last if dash else first)
+
+
 def _wrap(text: str, width: int) -> list[str]:
     words, lines, current = text.split(), [], ""
     for word in words:
@@ -175,6 +226,25 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("bench", help="measure fail-fast ordering on this machine")
     p.add_argument("-n", "--iterations", type=int, default=20000)
     p.set_defaults(func=cmd_bench)
+
+    p = sub.add_parser(
+        "compare-receipts", help="compare a ledger with the timestamp receipts kept off the releasing host",
+        description="Run this away from the releasing host. Fetch the receipts first, wait ten seconds, then the ledger. Exit code: 0 "
+                    "MATCH, 1 MISMATCH, 2 NOT_PROVEN or not compared. Anything but 0 needs a person.")
+    p.add_argument("--ledger", required=True, help="a copy of the ledger file (it is only read)")
+    p.add_argument("--receipts", required=True, help="the folder of receipts from the destination, or a .jsonl file")
+    p.add_argument("--tsa-cert", required=True, action="append", metavar="PEM",
+                   help="the timestamp authority's signing certificate; repeat it for retired ones")
+    p.add_argument("--max-delay", type=float, default=3600.0, metavar="SECONDS",
+                   help="how long an entry may have waited for its stamp (default 3600)")
+    p.add_argument("--max-uncovered", type=int, default=500, metavar="N",
+                   help="how many of the newest entries may have no receipt yet (default 500)")
+    p.add_argument("--explained", type=_explained, action="append", default=[], metavar="ENTRY:HEAD",
+                   help="a disagreeing receipt that a person traced to an interrupted write")
+    p.add_argument("--explained-late", type=_explained_late, action="append", default=[], metavar="FIRST-LAST",
+                   help="entries stamped late for a reason a person has established, as listed")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(func=cmd_compare_receipts)
 
     return parser
 

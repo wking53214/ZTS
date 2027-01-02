@@ -156,7 +156,8 @@ needs real hosts.
 1. **A real deployment.** A real issuer, status service, receiver, public timestamp authority and replicated database, seen
    working and failing. UNKNOWN today. Local tests cannot replace it.
 2. **Real traffic.** False and missed holds measured on real answers, labelled by someone who did not write the rules.
-3. **A tool that compares off-box receipts with the ledger.** The evidence exists; nothing reads it.
+3. **A tool that compares off-box receipts with the ledger.** The evidence exists; nothing reads it. (Added in 13.6.0:
+   `zts compare-receipts`. The scores here are for 13.5.0 and were not recalculated.)
 4. **A semantic inspector**, outside ZTS as the owner's rule requires.
 5. **Reproducible installs:** hashes for production dependencies, commits instead of tags for CNS and the CI actions.
 6. **Enforcer** leaving 0.1.x.

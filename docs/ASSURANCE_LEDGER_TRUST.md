@@ -26,7 +26,10 @@ An attacker who controls the process can also write false entries from the start
 does not know your ledger and has no memory of it. The receiver is independent only in a separate account with no shared
 credentials, and the host still decides what it sends.
 
-**Main gap.** ZTS has no tool that compares off-box receipts with the ledger. The evidence exists; the comparison is by hand.
+**Main gap at 13.5.0, closed in 13.6.0.** ZTS had no tool that compares off-box receipts with the ledger. `zts
+compare-receipts` now does (`tests/test_receipt_check.py`: rewrites, rollbacks, restamped histories and receipts held back,
+EXECUTED against local stand-ins). Running it on a schedule, away from the host, is the deployment's part. Entries
+rewritten before a receipt for them was stored may show as stamped late or as a stretch without stamps, or not at all.
 
 ## Scenarios
 
