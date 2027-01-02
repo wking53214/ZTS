@@ -131,10 +131,16 @@ GRANT SELECT, INSERT, UPDATE ON zts_trust_serial TO zts_release;
   either, new releases are refused with `ANCHOR_BEHIND` until the TSA stamps again. Set the entries bound above
   what one release writes (about 11) times the releases you run at once. Tighten both if removing five minutes of
   audit trail is too much for you.
+* **Stamp while quiet.** Only a release stamps at its end. Text that is held writes entries too, and on a quiet service they
+  wait for the next release, perhaps all night: `anchor_backlog` in `health()` meanwhile, and "stamped late" when the receipts
+  are compared. Call `tower.ledger.anchor_behind()` from a timer, about once a minute and at uneven times (so that processes on one ledger do not
+  stamp the same entry at once), and `flush_anchor()` when you stop: the timer asks the TSA only for entries past
+  `max_unanchored_age`, and never raises. The example release service does both.
 * **Receipts leave the box.** Pass `on_receipt` a function that writes each receipt (a dict) to a place the ledger's
   writer cannot rewrite or delete (append-only, write-once, or an auditor's system). Raise if the write fails: the
   failure shows as `receipt_export_live` in `health()`, and `anchor.receipts()` lists everything for a re-export.
-  Without this, an attacker who restores an older ledger and its receipts together is not detected.
+  Without this, an attacker who restores an older ledger and its receipts together is not detected. With it, they are
+  detected when someone runs `zts compare-receipts` (OPERATIONS.md, section 6): schedule it, away from this host.
   `zts.receipts.HttpsReceiptExporter(url, headers={"Authorization": "Bearer ..."})` is a ready hook: one POST per receipt over
   verified TLS with a 3 s deadline (it runs on the path of a ledger write), the URL never appears in an error, and
   `exporter.resend(anchor, after_sequence=N)` pushes everything above the newest sequence the destination holds, oldest first,
@@ -252,7 +258,7 @@ the issuer, the status service, the TSA or the database. Record the date and res
 | 9 | Make the status service answer slowly | Denied within the `timeout`, not after | `availability_failures` |
 | 10 | Make the identity hook return false | `IDENTITY_NOT_AUTHENTICATED` | `security_denials`; ERROR log |
 | 11 | Kill the process mid-delivery (SIGKILL); restart | The ledger opens and verifies. The release has `ATTEMPT` and `RELEASING` entries and **no final entry**: nothing records `delivery_unknown`, because no process was alive to. Find it with the helper below, ask the receiver whether it holds the artifact, and do not retry the same grant (it is spent: `GRANT_REPLAYED`). Issue a new grant under a new release id | The helper; `tests/test_crash_recovery.py` does this for real |
-| 12 | Restore an old ledger and its receipts together | Detected only if your off-box receipts are newer | Compare with the custody copy |
+| 12 | Restore an old ledger and its receipts together | Detected only if your off-box receipts are newer | `zts compare-receipts` on the auditor's machine: `MISMATCH`, exit code 1 |
 | 13 | Fail the receipt export destination | `receipt_export_live` and `receipt_export_gap` in `health()`; release still delivers; the gap stays until `resend` | `health()` |
 | 14 | Try section 8's checks as the application user | Every one fails | Your own evidence |
 
@@ -277,7 +283,7 @@ of the row is the evidence for those, and for the rows with no file at all.
 | 9 | `test_phase2_deadlines.py`, `test_release_async.py` | Your status service's real slow modes (DNS and connect are not covered by the HTTP deadline) |
 | 10 | `test_identity_hook.py` | Your authenticator |
 | 11 | `test_crash_recovery.py` | Your receiver's answer to "do you hold it?" |
-| 12 | `test_anchor_tsa.py`, `test_ledger_durable.py` | That your off-box receipts really are newer and out of the writer's reach |
+| 12 | `test_receipt_check.py`, `test_anchor_tsa.py`, `test_ledger_durable.py` | That your off-box receipts really are newer and out of the writer's reach |
 | 13 | `test_phase2_anchor_bound.py`, `test_receipt_export.py` | Your destination refusing, and `resend` filling the gap |
 | 14 | none | Everything: it is about your operating system accounts |
 

@@ -117,7 +117,7 @@ release (tested).
 | `delivery_unknown` > 0 | A delivery began and could not be confirmed | Section 7, unknown delivery. Never auto-retry |
 | `audit_incomplete` > 0 | A delivery happened without a durable final record | Section 7, audit gap |
 | `anchor_failures` > 0, or `health()` lists `anchor_service` | The timestamp authority could not stamp a head; tamper evidence is behind | Section 7, anchor |
-| `ANCHOR_BEHIND` denials, or `health()` lists `anchor_backlog` | Too many ledger entries, or entries that are too old, have no timestamp, so new releases are refused until the TSA stamps again | Section 7, anchor |
+| `ANCHOR_BEHIND` denials, or `health()` lists `anchor_backlog` | Too many ledger entries, or entries that are too old, have no timestamp, so new releases are refused until the TSA stamps again. Also on a quiet service without the stamping timer (DEPLOYMENT.md, section 5) | Section 7, anchor |
 | `health()` lists `receipt_export_live` | The last receipt could not be exported. Clears by itself when a later one goes through | Look at the destination |
 | `health()` lists `receipt_export_gap` | Earlier receipts never reached the destination. Does not clear by itself, but is forgotten at a restart | `exporter.resend(anchor)` |
 | `health()` lists `trust_root_grant_keys`, `trust_root_status_keys` or `replay_store_live` | The trust root has no usable key or cannot be loaded (or was rolled back), or the replay table is unreachable or lost a constraint | Section 7 |
@@ -167,12 +167,42 @@ means "the result was not returned", **not** "nothing happened". Read the ledger
   object-locked store can keep a copy. A failing hook never undoes a release; it shows as `receipt_export_live`
   in `health()`, and `anchor.receipts()` lists everything for a re-export. Whether the destination is out of the
   writer's reach is a deployment fact ZTS cannot check.
+* **Comparing the off-box receipts with the ledger.** The copy protects nothing until someone compares it. Do it on a
+  schedule (daily is a fair start), on a machine and account the releasing host cannot change, with its own copy of the
+  authority's certificate:
+  1. Fetch the receipts from the destination. Wait ten seconds. Then fetch the ledger. A receipt leaves the host just
+     before its entry is written, so a ledger copied too early looks rolled back by one entry or more.
+  2. `zts compare-receipts --ledger ledger.jsonl --receipts receipts/ --tsa-cert tsa.pem` (repeat `--tsa-cert` for
+     retired certificates). It only reads. About 4 seconds per 1,000 receipts.
+  3. Alarm on any exit code but 0, and on the job not running.
+
+  | Exit | Answer | What to do |
+  |---|---|---|
+  | 0 | `MATCH` | Nothing. Look at `proven`: entries after that are not vouched for yet |
+  | 1 | `MISMATCH` | Treat as tampering until explained: section 7, "Ledger integrity alert". It names every receipt that disagrees and, as far as the stamps' times allow, between which entries the first change lies. If the only one is exactly one entry past the end, fetch the ledger again first |
+  | 2 | `NOT_PROVEN`, or not compared | Nothing disagrees, but something is missing: no receipts, a stamp that came late, recent entries while the last stamp is old, a receipt that cannot be verified, a file that is not one. Find out why: holding receipts back is how a rewrite would be hidden |
+
+  Two alarms have harmless causes and would stay for good. Explain exactly those, in the job's command:
+  * A write interrupted after its head was stamped leaves one receipt that disagrees: `--explained ENTRY:HEAD`. The
+    receipts alone cannot tell it from a rewritten or removed newest entry, so look for the cause first: an unclean stop or
+    a full disk at that minute in the host's and the platform's own logs. Two such receipts close together, or none of
+    that, is not an interrupted write.
+  * Entries stamped late through a timestamp outage, a quiet night without the stamping timer, or an anchor added to an
+    older ledger: `--explained-late FIRST-LAST`, as the problem lists them. They have a receipt by then, so they cannot
+    change any more without a mismatch.
+
+  Someone who holds the host can rewrite entries no receipt has been stored for. Done quickly, or while other entries are
+  stamped as usual, that leaves no trace, so a low `min_interval` and a working export are what limit it. Otherwise it may
+  show as entries stamped late, or as a stretch in which nothing was stamped. A quiet night leaves one as well, so that is
+  only a note on a MATCH: read it, and compare it with what you know of the service. The comparison cannot show
+  that entries are true, or that nothing was removed after the newest receipt. Do not raise `--max-delay` (an hour) to silence an alarm. After a rotation,
+  compare each ledger with its own destination. After a confirmed takeover, start a new ledger and a new destination.
 * **A full disk, when the receipts are on another volume.** A head is stamped before its entry is written, so the
   receipts can hold one head the ledger never got. `health()` then lists `ledger_anchor_match` for good and the
   example service does not start. Free the space, then follow "After an unclean stop" above.
 * **Growth and rotation.** ZTS keeps the ledger in memory, and start-up time and memory grow with it: about 10 seconds
   and 900 MB at 50,000 releases. Start a new ledger before that hurts (EXECUTED in `tests/test_operations_faults.py`):
-  1. Stop the service and let it drain. Check `verify_anchored()` and note the ledger's `head` and length.
+  1. Stop the service and let it drain. Call `ledger.flush_anchor()`, so the last entries have a receipt. Check `verify_anchored()` and note the ledger's `head` and length.
   2. Move the ledger, its `.torn` file and the receipts together into an archive the service cannot write.
   3. Point the receipt export at a new, empty destination: sequence numbers start again at 0, and the old
      destination would refuse them as conflicts. Keep the old one.
@@ -207,7 +237,8 @@ durably record it, or the ledger is in memory. Repair the ledger, then write a m
 reconciliation entry referencing the release id; do not edit existing entries.
 
 **Ledger integrity alert.** If the chain fails: someone or something modified the file; stop
-releasing (`close()`), preserve the file, restore from backup, and verify against the anchor. If
+releasing (`close()`), preserve the file, restore from backup, and verify against the anchor and the off-box receipts
+(`zts compare-receipts`). If
 only the anchor check fails, compare lengths: shorter ledger means truncation or rollback; an
 anchor one ahead means an interrupted write or one removed entry. "The head anchored for entry N is not in the
 chain" means that happened at N earlier and the ledger has written on since: several such heads, from N up,

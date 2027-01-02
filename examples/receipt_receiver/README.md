@@ -83,8 +83,20 @@ After an outage: `exporter.resend(anchor, after_sequence=N)` where N is the high
 ## 6. Watching it
 
 Alarm on any 409 (a conflicting receipt: a bug or an attack), a run of 401s (a wrong or leaked token), and on ZTS's own
-`receipt_export_live` failing in `health()`. For acceptance test 12, compare the highest sequence in the bucket with the
-newest receipt on the host: the bucket should never be behind it by more than a few receipts.
+`receipt_export_live` and `receipt_export_gap` failing in `health()`.
+
+**Compare the bucket with the ledger on a schedule.** Until someone does, the locked copy protects nothing. In the audit
+account, with a role that may only list and read this bucket (`s3:ListBucket` on it, `s3:GetObject` on `receipts/*`):
+
+```sh
+aws s3 sync s3://YOUR-BUCKET/receipts/ receipts/      # first the receipts
+sleep 10                                              # let the newest entry reach the ledger
+# then fetch a copy of the ledger from the releasing host
+zts compare-receipts --ledger ledger.jsonl --receipts receipts/ --tsa-cert tsa-signing.pem
+```
+
+Exit code 0 is a match; anything else needs a person. What each answer means is in `docs/OPERATIONS.md`, section 6. The
+`aws` line has not been run here; the comparison is tested on what this receiver writes to a folder.
 
 ## What this does not do
 

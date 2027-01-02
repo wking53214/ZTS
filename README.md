@@ -296,7 +296,8 @@ local alternative.
 Honest limits: a hash chain is tamper evidence, not tamper-proofing, and it needs no key: whoever can write the
 file can rebuild it, so alone it exposes only accidents and edits by someone who does not. **A TSA proves a head existed; it does
 not remember your ledger.** Someone who can rewrite both the ledger and the receipts file can restore an
-older consistent pair, so keep copies of the receipts where the ledger's writer cannot reach them. The
+older consistent pair, so keep copies of the receipts where the ledger's writer cannot reach them, and run
+`zts compare-receipts` there: it finds such a pair, as long as a receipt for a changed entry, or a later one, had left. The
 anchor was tested against OpenSSL's independent RFC 3161 implementation, **not against any public TSA**.
 Nothing is replicated or pruned, and the ledger holds fingerprints and counts, never payload or matched text.
 
@@ -375,7 +376,7 @@ authentication, anchor independence and any custom adapter stay `UNKNOWN`; peopl
 * Replay protection that survives your database losing committed rows (asynchronous failover).
 * Tamper-proof audit. The chain is tamper evident only to someone who cannot rewrite it,
   or against receipts held off this host; truncation is detectable against an anchor, and a timestamp authority does not remember your ledger, so a consistent rollback of ledger and receipts is
-  invisible unless someone holds newer receipts elsewhere.
+  invisible unless someone holds newer receipts elsewhere and compares them (`zts compare-receipts`).
 * That the receiver is independent of the sink, so that a confirmation means something.
 * That output is true, safe or correct. The gates are filters, and their limits are listed under "Use" above.
 * That `release_id` is unique across your system. Enforcer enforces uniqueness for ids it has seen.
@@ -396,6 +397,7 @@ zts audit "As an AI, I agree." -p legal     # human-readable gate table
 zts gates                                   # the array, in execution order
 zts profiles                                # the four enforcement profiles
 zts bench                                   # measure fail-fast on this machine
+zts compare-receipts --ledger ledger.jsonl --receipts receipts/ --tsa-cert tsa.pem   # away from the releasing host
 zts scrub --strict "..." || echo "breached" # exit 1 on breach, for CI
 ```
 
